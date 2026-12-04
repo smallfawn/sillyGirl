@@ -549,149 +549,8 @@ class Bucket {
     }
 }
 exports.Bucket = Bucket;
-function isSchemaNode(value) {
-    return !!(value && value.__schemaNode && value.schema);
-}
-function normalizeFormField(value, path = "field") {
-    if (isSchemaNode(value))
-        return value.schema;
-    throw new Error(`Form schema ${path} must use plugin.Form/user.Form field helpers`);
-}
-function normalizeConfigSchema(fields) {
-    if (!fields || typeof fields !== "object" || Array.isArray(fields) || isSchemaNode(fields)) {
-        throw new Error("Form(...) only accepts an object like { token: plugin.Form.string().title(\"Token\") }");
-    }
-    const properties = {};
-    for (const key of Object.keys(fields)) {
-        if (key.startsWith("_"))
-            continue;
-        properties[key] = normalizeFormField(fields[key], key);
-    }
-    return { type: "object", properties, propertyOrder: Object.keys(properties) };
-}
-function pluginConfigDefaults(schema) {
-    const normalized = isSchemaNode(schema) ? schema.schema : schema;
-    if (!normalized || typeof normalized !== "object")
-        return undefined;
-    if (Object.prototype.hasOwnProperty.call(normalized, "default"))
-        return normalized.default;
-    if (normalized.type === "object" || normalized.properties) {
-        const values = {};
-        for (const key of Object.keys(normalized.properties || {})) {
-            const value = pluginConfigDefaults(normalized.properties[key]);
-            if (value !== undefined)
-                values[key] = value;
-        }
-        return values;
-    }
-    if (normalized.type === "array")
-        return [];
-    return undefined;
-}
-function normalizeVisibleOp(op) {
-    const m = {
-        "==": "==", "===": "==",
-        "!=": "!=", "!==": "!=",
-        ">": ">", ">=": ">=", "<": "<", "<=": "<=",
-    };
-    return m[String(op == null ? "==" : op)] || "==";
-}
-class SchemaNode {
-    __schemaNode = true;
-    schema;
-    lastRule = "";
-    validators = [];
-    constructor(type, extra = {}) {
-        this.schema = Object.assign({ type }, extra);
-    }
-    title(value) { this.schema.title = value; return this; }
-    description(value) { this.schema.description = value; return this; }
-    default(value) { this.schema.default = value; return this; }
-    options(value) { return applySchemaOptions(this, value); }
-    required(value = true) { this.schema.required = value; this.lastRule = "required"; return this; }
-    match(value) { this.schema.pattern = value instanceof RegExp ? value.source : String(value || ""); this.lastRule = "match"; return this; }
-    test(callback) {
-        if (typeof callback !== "function")
-            throw new Error("test() requires a function");
-        this.validators.push({ runtime: "node", source: callback.toString(), message: "" });
-        this.lastRule = "test";
-        return this;
-    }
-    err(value) {
-        if (!this.lastRule)
-            throw new Error("err() must follow required(), match() or test()");
-        if (this.lastRule === "test")
-            this.validators[this.validators.length - 1].message = String(value || "");
-        else {
-            if (!this.schema.errorMessages)
-                this.schema.errorMessages = {};
-            this.schema.errorMessages[this.lastRule] = String(value || "");
-        }
-        return this;
-    }
-    format(value) { this.schema.format = value; return this; }
-    min(value) { this.schema.minimum = value; return this; }
-    max(value) { this.schema.maximum = value; return this; }
-    widget(value) { this.schema["ui:widget"] = value; return this; }
-    visibleWhen(field, op, value) {
-        // 条件可见：当表单内 field 字段的值满足 op 关系 value 时，本字段才显示。
-        // op 仅支持运算符号：==（等于，默认）、!=（不等于）、>/ >=/ </ <=。
-        // field 传数组可声明多条 AND 条件。规则（含运算符号）存入 schema.ui:visibleWhen，
-        // 由前端统一解释，不再依赖前端写死的 account_mode / sync_panel 等特例。
-        let rule;
-        if (Array.isArray(field)) {
-            rule = field.map((c) => ({ field: c.field, op: normalizeVisibleOp(c.op), value: c.value }));
-        }
-        else {
-            rule = { field: field, op: normalizeVisibleOp(op), value: value };
-        }
-        this.schema["ui:visibleWhen"] = rule;
-        return this;
-    }
-    toJSON() { return this.schema; }
-}
-function applySchemaOptions(node, options) {
-    if (Array.isArray(options)) {
-        const values = [];
-        const names = [];
-        for (const item of options) {
-            if (item && typeof item === "object" && !Array.isArray(item)) {
-                const value = Object.prototype.hasOwnProperty.call(item, "value") ? item.value : (item.id ?? item.key ?? item.name ?? item.label);
-                values.push(value);
-                names.push(String(item.label ?? item.name ?? value));
-            }
-            else {
-                values.push(item);
-                names.push(String(item));
-            }
-        }
-        node.schema.enum = values;
-        if (names.some((name, index) => name !== String(values[index])))
-            node.schema.enumNames = names;
-        return node;
-    }
-    if (options && typeof options === "object") {
-        const values = Object.keys(options);
-        node.schema.enum = values;
-        node.schema.enumNames = values.map((key) => String(options[key]));
-    }
-    return node;
-}
-const formHelpers = {
-    string: () => new SchemaNode("string"),
-    number: () => new SchemaNode("number"),
-    integer: () => new SchemaNode("integer"),
-    boolean: () => new SchemaNode("boolean"),
-    array: (item) => new SchemaNode("array", item === undefined ? {} : { items: normalizeFormField(item, "array item") }),
-    object: (props) => {
-        const properties = {};
-        for (const key of Object.keys(props || {})) {
-            properties[key] = normalizeFormField(props?.[key], key);
-        }
-        return new SchemaNode("object", { properties });
-    },
-    select: (options) => applySchemaOptions(new SchemaNode("string"), options),
-};
+const { normalizeConfigSchema, formDefaults, formHelpers, buildUserFormDefinition } = require("./form-schema");
+
 class PluginConfigFormInstance {
     uuid = plugin_id;
     jsonSchema;
@@ -732,17 +591,11 @@ class PluginConfigFormInstance {
 }
 const pluginForm = Object.assign(function (fields) {
     return new PluginConfigFormInstance(fields);
-}, formHelpers, { defaults: (fields) => pluginConfigDefaults(normalizeConfigSchema(fields)) });
+}, formHelpers, { defaults: formDefaults });
 class UserFormInstance {
     definition;
     constructor(fields) {
-        const validators = {};
-        for (const key of Object.keys(fields)) {
-            const node = fields[key];
-            if (node.validators?.length)
-                validators[key] = node.validators;
-        }
-        this.definition = { schema: normalizeConfigSchema(fields), multiple: 1, key_by: [], validators };
+        this.definition = buildUserFormDefinition(fields);
         void this.register();
     }
     multiple(limit) { this.definition.multiple = Math.max(1, Math.trunc(Number(limit) || 1)); void this.register(); return this; }

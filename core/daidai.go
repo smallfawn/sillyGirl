@@ -17,8 +17,6 @@ import (
 
 const daidaiPanelsStorageKey = "daidai_panels"
 
-var legacyDaidaiPanels = MakeBucket("daidai_panels")
-
 type DaidaiPanel struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -139,29 +137,13 @@ func deleteDaidaiPanel(id string) bool {
 }
 
 func getDaidaiPanels() []DaidaiPanel {
+	panels := []DaidaiPanel{}
 	raw := strings.TrimSpace(sillyGirl.GetString(daidaiPanelsStorageKey))
 	if raw != "" {
-		panels := []DaidaiPanel{}
-		if json.Unmarshal([]byte(strings.TrimPrefix(raw, "o:")), &panels) == nil {
-			return panels
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(raw, "o:")), &panels); err != nil {
+			return []DaidaiPanel{}
 		}
 	}
-	panels := getLegacyDaidaiPanels()
-	if len(panels) > 0 {
-		saveDaidaiPanels(panels)
-	}
-	return panels
-}
-
-func getLegacyDaidaiPanels() []DaidaiPanel {
-	panels := []DaidaiPanel{}
-	legacyDaidaiPanels.Foreach(func(_, data []byte) error {
-		panel := DaidaiPanel{}
-		if json.Unmarshal(data, &panel) == nil && panel.ID != "" {
-			panels = append(panels, panel)
-		}
-		return nil
-	})
 	return panels
 }
 

@@ -51,7 +51,7 @@ Use square-bracket comments for new plugins. Keep `name` filesystem-safe and omi
 // [depe: ["axios"]]
 ```
 
-Python uses `# [key: value]`. Legacy `@title`, `@rule`, and `@depe` are migration inputs only; preserve them only when maintaining a legacy file. Never use `[param: ...]`, `BncrDB`, `BncrCreateSchema`, or `BncrPluginConfig`.
+Python uses `# [key: value]`. Convert old `@title`, `@rule`, and `@depe` annotations when updating a plugin; the runtime does not read them. Never use `[param: ...]`, `BncrDB`, `BncrCreateSchema`, or `BncrPluginConfig`.
 
 For complete metadata and method signatures, read [references/runtime-api.md](references/runtime-api.md).
 
@@ -119,8 +119,9 @@ Register forms at file top level so Admin can discover them without executing bu
 ```js
 const Config = new plugin.Form({
   apiBase: plugin.Form.string().title("接口地址").default(""),
-  token: plugin.Form.string().title("Token").format("password").default(""),
   featureEnabled: plugin.Form.boolean().title("启用功能").default(true),
+  token: plugin.Form.string().title("Token").format("password").default("")
+    .visible(form => form.featureEnabled === true),
 });
 ```
 

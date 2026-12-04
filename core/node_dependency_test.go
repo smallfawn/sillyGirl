@@ -153,6 +153,8 @@ func TestEnsureNodeSillygirlModuleWritesRuntimeFiles(t *testing.T) {
 	for _, name := range []string{
 		filepath.Join("node_modules", "sillygirl", "index.js"),
 		filepath.Join("node_modules", "sillygirl", "srpc.js"),
+		filepath.Join("node_modules", "sillygirl", "form-schema.js"),
+		filepath.Join("node_modules", "sillygirl", "form-visibility.js"),
 		filepath.Join("node_modules", "sillygirl", "sillygirl.d.ts"),
 		filepath.Join("node_modules", "sillygirl", "package.json"),
 		filepath.Join("node_modules", "sillygirl.d.ts"),
@@ -179,8 +181,10 @@ func TestEnsureNodeSillygirlModuleWorksWithoutProto3Directory(t *testing.T) {
 	if err := ensureNodeSillygirlModule(dir); err != nil {
 		t.Fatalf("ensureNodeSillygirlModule returned error without proto3 directory: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "node_modules", "sillygirl", "index.js")); err != nil {
-		t.Fatalf("missing embedded node runtime index.js: %v", err)
+	for _, name := range []string{"index.js", "form-schema.js", "form-visibility.js"} {
+		if _, err := os.Stat(filepath.Join(dir, "node_modules", "sillygirl", name)); err != nil {
+			t.Fatalf("missing embedded node runtime %s: %v", name, err)
+		}
 	}
 }
 
@@ -189,7 +193,10 @@ func TestEmbeddedRuntimeFilesAvailable(t *testing.T) {
 		"sillygirl.js",
 		"srpc.js",
 		"sillygirl.d.ts",
+		"form-schema.js",
+		"form-visibility.js",
 		"sillygirl.py",
+		"sillygirl_form.py",
 		"srpc_pb2.py",
 		"srpc_pb2_grpc.py",
 	} {
@@ -241,7 +248,10 @@ func TestFinishNodeDependencyInstallRetriesPluginConfigSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pluginName := "dependency-form-retry"
+	pluginName := "local/dependency-form-retry"
+	if err := os.MkdirAll(filepath.Join(root, "local"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	uuid := nameUuid(pluginName)
 	pluginConfigSchemas.Set(uuid, "")
 	t.Cleanup(func() {
@@ -250,7 +260,7 @@ func TestFinishNodeDependencyInstallRetriesPluginConfigSchema(t *testing.T) {
 	pluginPath := filepath.Join(root, pluginName+".js")
 	plugin := `
 /**
- * @title Dependency form retry
+// [title: Dependency form retry]
  * @form true
  */
 const helper = require("schema-helper-retry");
@@ -309,7 +319,10 @@ func TestFinishPythonDependencyInstallRetriesPluginConfigSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pluginName := "python-dependency-form-retry"
+	pluginName := "local/python-dependency-form-retry"
+	if err := os.MkdirAll(filepath.Join(root, "local"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	uuid := nameUuid(pluginName)
 	pluginConfigSchemas.Set(uuid, "")
 	t.Cleanup(func() {
@@ -318,7 +331,7 @@ func TestFinishPythonDependencyInstallRetriesPluginConfigSchema(t *testing.T) {
 	pluginPath := filepath.Join(root, pluginName+".py")
 	plugin := `
 """
-@title Python dependency form retry
+# [title: Python dependency form retry]
 @form true
 """
 import schema_helper_retry

@@ -20,7 +20,7 @@ const pythonMinimumVersion = "3.12"
 // pythonConfigPreloadScript mirrors the Node config-registration preload: real
 // modules are preferred, while imports that are still absent during the first
 // plugin install resolve to an inert placeholder. This lets a top-level
-// form call export its schema before @depe packages are
+// form call export its schema before declared packages are
 // installed, without hiding syntax errors or other runtime exceptions.
 const pythonConfigPreloadScript = `
 from __future__ import annotations
@@ -28,13 +28,14 @@ from __future__ import annotations
 import importlib.abc
 import importlib.util
 import ast
-import inspect
 import json
 import os
-import runpy
 import sys
-import textwrap
 import types
+
+sys.dont_write_bytecode = True
+
+from sillygirl_form import FormFields, build_user_form_definition, normalize_config_schema
 
 
 class _SillyGirlMissingDependency(str):
@@ -101,172 +102,17 @@ class _SillyGirlMissingImportFinder(importlib.abc.MetaPathFinder, importlib.abc.
 # Appending keeps built-in, stdlib, local and installed packages authoritative.
 # The finder runs only after the normal import machinery found no module.
 sys.meta_path.append(_SillyGirlMissingImportFinder())
-sys.dont_write_bytecode = True
 
 
-def _is_schema_node(value):
-    return bool(getattr(value, "__schemaNode", False) and getattr(value, "schema", None) is not None)
-
-
-def _normalize_form_field(value, path="field"):
-    if _is_schema_node(value):
-        return value.schema
-    raise TypeError(f"Form schema {path} must use Form.string()/Form.boolean()/Form.select() helpers")
-
-
-def _normalize_config_schema(fields):
-    if not isinstance(fields, dict) or _is_schema_node(fields):
-        raise TypeError('plugin.Form/user.Form only accepts an object of field helpers')
-    return {
-        "type": "object",
-        "properties": {
-            key: _normalize_form_field(value, key)
-            for key, value in fields.items()
-            if not str(key).startswith("_")
-        },
-        "propertyOrder": [key for key in fields if not str(key).startswith("_")],
-    }
-
-
-def _schema_defaults(schema):
-    schema = schema.schema if _is_schema_node(schema) else (schema or {})
-    if not isinstance(schema, dict):
-        return None
-    if "default" in schema:
-        return schema["default"]
-    if schema.get("type") == "object" or schema.get("properties"):
-        result = {}
-        for key, value in (schema.get("properties") or {}).items():
-            item = _schema_defaults(value)
-            if item is not None:
-                result[key] = item
-        return result
-    if schema.get("type") == "array":
-        return []
-    return None
-
-
-def _validator_source(callback):
-    source = textwrap.dedent(inspect.getsource(callback)).strip()
-    tree = ast.parse(source)
-    first = tree.body[0] if tree.body else None
-    if isinstance(first, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return source
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Lambda):
-            return ast.get_source_segment(source, node)
-    raise TypeError("test() callback source cannot be extracted")
-
-
-class _SchemaNode:
-    def __init__(self, node_type, extra=None):
-        setattr(self, "__schemaNode", True)
-        self.schema = {"type": node_type}
-        self.schema.update(extra or {})
-        self.validators = []
-        self.last_rule = ""
-
-    def title(self, value):
-        self.schema["title"] = value
-        return self
-
-    def description(self, value):
-        self.schema["description"] = value
-        return self
-
-    def default(self, value):
-        self.schema["default"] = value
-        return self
-
-    def options(self, value):
-        return _apply_schema_options(self, value)
-
-    def required(self, value=True):
-        self.schema["required"] = bool(value)
-        self.last_rule = "required"
-        return self
-
-    def match(self, value):
-        self.schema["pattern"] = getattr(value, "pattern", str(value or ""))
-        self.last_rule = "match"
-        return self
-
-    def test(self, callback):
-        if not callable(callback):
-            raise TypeError("test() requires a function")
-        self.validators.append({"runtime": "python", "source": _validator_source(callback), "message": ""})
-        self.last_rule = "test"
-        return self
-
-    def err(self, value):
-        if not self.last_rule:
-            raise TypeError("err() must follow required(), match() or test()")
-        if self.last_rule == "test":
-            self.validators[-1]["message"] = str(value or "")
-        else:
-            self.schema.setdefault("errorMessages", {})[self.last_rule] = str(value or "")
-        return self
-
-    def format(self, value):
-        self.schema["format"] = value
-        return self
-
-    def min(self, value):
-        self.schema["minimum"] = value
-        return self
-
-    def max(self, value):
-        self.schema["maximum"] = value
-        return self
-
-    def widget(self, value):
-        self.schema["ui:widget"] = value
-        return self
-
-    def toJSON(self):
-        return self.schema
-
-
-def _apply_schema_options(node, options):
-    if isinstance(options, list):
-        values = []
-        names = []
-        for item in options:
-            if isinstance(item, dict):
-                value = item["value"] if "value" in item else (item.get("id") or item.get("key") or item.get("name") or item.get("label"))
-                values.append(value)
-                names.append(str(item.get("label") or item.get("name") or value))
-            else:
-                values.append(item)
-                names.append(str(item))
-        node.schema["enum"] = values
-        if any(name != str(values[index]) for index, name in enumerate(names)):
-            node.schema["enumNames"] = names
-    elif isinstance(options, dict):
-        values = list(options.keys())
-        node.schema["enum"] = values
-        node.schema["enumNames"] = [str(options[key]) for key in values]
-    return node
-
-
-class _PluginForm:
+class _PluginForm(FormFields):
     def __call__(self, schema):
-        _exported["plugin"] = _normalize_config_schema(schema)
+        _exported["plugin"] = normalize_config_schema(schema)
         return self
-    def string(self): return _SchemaNode("string")
-    def number(self): return _SchemaNode("number")
-    def integer(self): return _SchemaNode("integer")
-    def boolean(self): return _SchemaNode("boolean")
-    def array(self, item=None): return _SchemaNode("array", {} if item is None else {"items": _normalize_form_field(item, "array item")})
-    def object(self, props=None): return _SchemaNode("object", {"properties": {key: _normalize_form_field(value, key) for key, value in (props or {}).items()}})
-    def select(self, options): return _apply_schema_options(_SchemaNode("string"), options)
-    def defaults(self, fields): return _schema_defaults(_normalize_config_schema(fields))
 
 
-class _UserForm(_PluginForm):
+class _UserForm(FormFields):
     def __call__(self, schema):
-        validators = {str(key): value.validators for key, value in schema.items() if _is_schema_node(value) and value.validators}
-        self.definition = {"schema": _normalize_config_schema(schema), "multiple": 1, "key_by": [], "validators": validators}
+        self.definition = build_user_form_definition(schema)
         _exported["user"] = self.definition
         return self
     def multiple(self, limit):
@@ -360,6 +206,8 @@ else:
     print("__SILLYGIRL_CONFIG_SCHEMA__" + data)
 `
 
+var pythonRuntimeFiles = [...]string{"sillygirl.py", "sillygirl_form.py", "srpc_pb2.py", "srpc_pb2_grpc.py"}
+
 var pythonSillygirlModuleCache sync.Map
 var pythonPathEnvCache sync.Map
 var pythonCommandCache = struct {
@@ -386,7 +234,7 @@ func ensurePythonSillygirlModule() (string, error) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
-	for _, name := range []string{"sillygirl.py", "srpc_pb2.py", "srpc_pb2_grpc.py"} {
+	for _, name := range pythonRuntimeFiles {
 		if err := copyPythonRuntimeFile(name, filepath.Join(dir, name)); err != nil {
 			return "", err
 		}
@@ -404,7 +252,7 @@ func ensurePythonConfigPreload(runtimePath string) (string, error) {
 }
 
 func validatePythonRuntimePath(dir string) error {
-	for _, name := range []string{"sillygirl.py", "srpc_pb2.py", "srpc_pb2_grpc.py"} {
+	for _, name := range pythonRuntimeFiles {
 		path := filepath.Join(dir, name)
 		info, err := os.Stat(path)
 		if err != nil || info.IsDir() {

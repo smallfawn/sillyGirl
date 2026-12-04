@@ -88,7 +88,7 @@ func TestDiscoverNodePluginScriptsIncludesPublisherDirectories(t *testing.T) {
 	for _, entry := range entries {
 		identities = append(identities, entry.Identity)
 	}
-	want := []string{"another/normal", "legacy", "smallfawn/normal", "smallfawn/sharedTools"}
+	want := []string{"another/normal", "smallfawn/normal", "smallfawn/sharedTools"}
 	if !reflect.DeepEqual(identities, want) {
 		t.Fatalf("discovered identities = %#v; want %#v", identities, want)
 	}

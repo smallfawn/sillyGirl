@@ -102,9 +102,9 @@ func TestGetAdapterAllowsEmptyBotID(t *testing.T) {
 }
 
 func TestPluginParseCarryMetaWithoutValue(t *testing.T) {
-	fn, _ := pluginParse(`/**
- * @title 搬运处理
- * @carry
+	fn := pluginParse(`/**
+// [title: 搬运处理]
+// [carry: true]
  */
 module.exports = async sender => sender.reply("ok");
 `, "carry.js")
@@ -114,9 +114,9 @@ module.exports = async sender => sender.reply("ok");
 }
 
 func TestPluginParseCarryFalse(t *testing.T) {
-	fn, _ := pluginParse(`/**
- * @title 非搬运处理
- * @carry false
+	fn := pluginParse(`/**
+// [title: 非搬运处理]
+// [carry: false]
  */
 module.exports = async sender => sender.reply("ok");
 `, "carry.js")

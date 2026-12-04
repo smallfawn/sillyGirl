@@ -1,4 +1,3 @@
-import ast
 import asyncio
 import hashlib
 import inspect
@@ -11,7 +10,6 @@ import stat
 import subprocess
 import tarfile
 import tempfile
-import textwrap
 import time
 import urllib.error
 import urllib.parse
@@ -21,6 +19,7 @@ import zipfile
 import grpc
 import srpc_pb2
 import srpc_pb2_grpc
+from sillygirl_form import FormFields, SchemaNode, build_user_form_definition, normalize_config_schema
 
 _MAX_HTTP_JSON_BYTES = 4 * 1024 * 1024
 _MAX_RELEASE_ARCHIVE_ENTRIES = 4096
@@ -220,204 +219,8 @@ class Bucket:
             asyncio.get_event_loop().create_task(watch_loop())
 
 
-def _is_schema_node(value):
-    return isinstance(value, SchemaNode)
+_form_fields = FormFields()
 
-
-def _normalize_form_field(value, path="field"):
-    if _is_schema_node(value):
-        return value.toJSON()
-    raise RuntimeError(f"Form schema {path} must use plugin.Form/user.Form field helpers")
-
-
-def normalize_config_schema(fields):
-    if not isinstance(fields, dict):
-        raise RuntimeError('Form(...) only accepts an object like {"token": plugin.Form.string().title("Token")}')
-    result = {"type": "object", "properties": {}, "propertyOrder": []}
-    for key, value in fields.items():
-        if str(key).startswith("_"):
-            continue
-        result["properties"][key] = _normalize_form_field(value, key)
-        result["propertyOrder"].append(key)
-    return result
-
-
-def _pluginConfigDefaults(schema):
-    schema = schema.toJSON() if _is_schema_node(schema) else (schema or {})
-    if not isinstance(schema, dict):
-        return None
-    if "default" in schema:
-        return schema["default"]
-    if schema.get("type") == "object" or schema.get("properties"):
-        result = {}
-        for key, value in (schema.get("properties") or {}).items():
-            default_value = _pluginConfigDefaults(value)
-            if default_value is not None:
-                result[key] = default_value
-        return result
-    if schema.get("type") == "array":
-        return []
-    return None
-
-
-def _validator_source(callback):
-    source = textwrap.dedent(inspect.getsource(callback)).strip()
-    tree = ast.parse(source)
-    first = tree.body[0] if tree.body else None
-    if isinstance(first, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return source
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Lambda):
-            return ast.get_source_segment(source, node)
-    raise RuntimeError("test() callback source cannot be extracted")
-
-
-class SchemaNode:
-    def __init__(self, schema_type, extra=None):
-        self.schema = {"type": schema_type}
-        if extra:
-            self.schema.update(extra)
-        self.validators = []
-        self._last_rule = ""
-
-    def title(self, value):
-        self.schema["title"] = value
-        return self
-
-    def description(self, value):
-        self.schema["description"] = value
-        return self
-
-    def default(self, value):
-        self.schema["default"] = value
-        return self
-
-    def options(self, value):
-        return _apply_schema_options(self, value)
-
-    def required(self, value=True):
-        self.schema["required"] = bool(value)
-        self._last_rule = "required"
-        return self
-
-    def match(self, value):
-        self.schema["pattern"] = getattr(value, "pattern", str(value or ""))
-        self._last_rule = "match"
-        return self
-
-    def test(self, callback):
-        if not callable(callback):
-            raise RuntimeError("test() requires a function")
-        source = _validator_source(callback)
-        self.validators.append({"runtime": "python", "source": source, "message": ""})
-        self._last_rule = "test"
-        return self
-
-    def err(self, value):
-        if not self._last_rule:
-            raise RuntimeError("err() must follow required(), match() or test()")
-        if self._last_rule == "test":
-            self.validators[-1]["message"] = str(value or "")
-        else:
-            self.schema.setdefault("errorMessages", {})[self._last_rule] = str(value or "")
-        return self
-
-    def format(self, value):
-        self.schema["format"] = value
-        return self
-
-    def min(self, value):
-        self.schema["minimum"] = value
-        return self
-
-    def max(self, value):
-        self.schema["maximum"] = value
-        return self
-
-    def widget(self, value):
-        self.schema["ui:widget"] = value
-        return self
-
-    def visibleWhen(self, field, op="==", value=None):
-        # 条件可见：声明“当表单内 field 字段的值满足 op 关系 value 时，本字段才显示”。
-        # op 仅支持运算符号：==/===（等于，默认）、!=/!==（不等于）、>/ >=/ </ <=。
-        # field 传列表可声明多条 AND 条件。规则（含运算符号）存入 schema.ui:visibleWhen，
-        # 由前端统一解释，不再依赖前端写死的 account_mode / sync_panel 等特例。
-        if isinstance(field, list):
-            rule = [
-                {"field": c["field"], "op": _normalize_visible_op(c.get("op", "==")), "value": c.get("value")}
-                for c in field
-            ]
-        else:
-            rule = {"field": field, "op": _normalize_visible_op(op), "value": value}
-        self.schema["ui:visibleWhen"] = rule
-        return self
-
-    def toJSON(self):
-        return self.schema
-
-
-_VISIBLE_WHEN_OP_MAP = {
-    "==": "==", "===": "==",
-    "!=": "!=", "!==": "!=",
-    ">": ">", ">=": ">=", "<": "<", "<=": "<=",
-}
-
-
-def _normalize_visible_op(op):
-    return _VISIBLE_WHEN_OP_MAP.get(str(op if op is not None else "=="), "==")
-
-
-def _apply_schema_options(node, options):
-    if isinstance(options, list):
-        values = []
-        names = []
-        for item in options:
-            if isinstance(item, dict):
-                value = item["value"] if "value" in item else (item.get("id") or item.get("key") or item.get("name") or item.get("label"))
-                values.append(value)
-                names.append(str(item.get("label") or item.get("name") or value))
-            else:
-                values.append(item)
-                names.append(str(item))
-        node.schema["enum"] = values
-        if any(name != str(values[index]) for index, name in enumerate(names)):
-            node.schema["enumNames"] = names
-        return node
-    if isinstance(options, dict):
-        values = list(options.keys())
-        node.schema["enum"] = values
-        node.schema["enumNames"] = [str(options[key]) for key in values]
-    return node
-
-
-class _FormHelpers:
-    def string(self):
-        return SchemaNode("string")
-
-    def number(self):
-        return SchemaNode("number")
-
-    def integer(self):
-        return SchemaNode("integer")
-
-    def boolean(self):
-        return SchemaNode("boolean")
-
-    def array(self, item=None):
-        return SchemaNode("array", {} if item is None else {"items": _normalize_form_field(item, "array item")})
-
-    def object(self, props=None):
-        return SchemaNode(
-            "object",
-            {"properties": {key: _normalize_form_field(value, key) for key, value in (props or {}).items()}},
-        )
-
-    def select(self, options):
-        return _apply_schema_options(SchemaNode("string"), options)
-
-
-_formHelpers = _FormHelpers()
 
 class _PluginConfigFormInstance:
     def __init__(self, schema):
@@ -464,14 +267,13 @@ def _plugin_form(schema):
 
 
 for _name in ("string", "number", "integer", "boolean", "array", "object", "select"):
-    setattr(_plugin_form, _name, getattr(_formHelpers, _name))
-_plugin_form.defaults = lambda fields: _pluginConfigDefaults(normalize_config_schema(fields))
+    setattr(_plugin_form, _name, getattr(_form_fields, _name))
+_plugin_form.defaults = _form_fields.defaults
 
 
 class _UserFormInstance:
     def __init__(self, schema):
-        validators = {str(key): value.validators for key, value in schema.items() if _is_schema_node(value) and value.validators}
-        self.definition = {"schema": normalize_config_schema(schema), "multiple": 1, "key_by": [], "validators": validators}
+        self.definition = build_user_form_definition(schema)
         self._register()
 
     def _register(self):
@@ -498,7 +300,7 @@ def _user_form(schema):
 
 
 for _name in ("string", "number", "integer", "boolean", "array", "object", "select"):
-    setattr(_user_form, _name, getattr(_formHelpers, _name))
+    setattr(_user_form, _name, getattr(_form_fields, _name))
 
 
 class Plugin:

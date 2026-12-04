@@ -43,9 +43,8 @@ type clawbotLoginSession struct {
 }
 
 type clawbotQRCodeResponse struct {
-	QRCode            string `json:"qrcode"`
-	QRCodeImage       string `json:"qrcode_img_content"`
-	QRCodeImageLegacy string `json:"qrcode_url"`
+	QRCode      string `json:"qrcode"`
+	QRCodeImage string `json:"qrcode_img_content"`
 }
 
 type clawbotStatusResponse struct {
@@ -132,9 +131,6 @@ func startClawbotLogin(ctx context.Context, botType string) (map[string]interfac
 		return nil, err
 	}
 	qrURL := strings.TrimSpace(qrResp.QRCodeImage)
-	if qrURL == "" {
-		qrURL = strings.TrimSpace(qrResp.QRCodeImageLegacy)
-	}
 	if qrURL == "" {
 		return nil, errors.New("ClawBot 未返回二维码内容")
 	}

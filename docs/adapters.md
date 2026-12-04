@@ -1,6 +1,6 @@
 # 适配器指南
 
-[返回项目导航](../README.md) · [界面截图](screenshots.md) · [API 与存储](api-storage.md) · [插件编写](plugin-development.md)
+[返回项目导航](../README.md) · [API 与存储](api-storage.md) · [插件编写](plugin-development.md)
 
 适配器把平台事件转换为 SillyGirl 的统一消息模型，再把插件回复发送回原平台。当前内置 7 个适配器。
 

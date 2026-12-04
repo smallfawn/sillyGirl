@@ -1,6 +1,6 @@
 # API 接口与存储引擎
 
-[返回项目导航](../README.md) · [界面截图](screenshots.md) · [插件编写](plugin-development.md) · [适配器](adapters.md)
+[返回项目导航](../README.md) · [插件编写](plugin-development.md) · [适配器](adapters.md)
 
 本文档集中说明 SillyGirl 的 REST/gRPC 接口、认证与错误契约，以及 BoltDB/Redis 存储引擎。插件运行时 API 见[插件开发指南](plugin-development.md)。
 
@@ -106,7 +106,6 @@ Base URL: `http://host:port/api`
 | `GET` | `/api/admin/dependencies?runtime=:runtime&plugin=:plugin` |
 | `POST` | `/api/admin/dependencies` |
 | `POST` | `/api/admin/dependency-deletions` |
-| `POST` | `/api/admin/dependency-deletions/:runtime/:plugin/*package` |
 | `GET`, `POST` | `/api/admin/dependency-registries/:runtime` |
 | `POST` | `/api/admin/dependency-registries/:runtime/options` |
 | `POST` | `/api/admin/dependency-registries/:runtime/option-deletions/*registry` |
@@ -135,7 +134,7 @@ Base URL: `http://host:port/api`
 
 - `POST /api/admin/local-plugins/:id/status` 请求体为 `{ "status": true|false }`，只修改源码顶部 `status` 注释并重载插件；`module=true` 的依赖模块没有独立运行开关。
 - `GET /api/admin/local-plugins/:id/dependents` 返回同发布者目录内通过 `depe` 引用该模块的插件列表，删除或卸载被引用模块会返回冲突。
-- `POST /api/admin/dependency-deletions` 请求体为 `{ "runtime": "node|python", "plugin": "发布者/插件名|__shared__", "package": "包名" }`。保留带路径参数的旧接口用于兼容；包名或作者路径可能含 `/` 时应使用 JSON 接口。
+- `POST /api/admin/dependency-deletions` 使用 JSON 请求体 `{ "runtime": "node|python", "plugin": "发布者/插件名|__shared__", "package": "包名" }`。
 
 ### User 资源
 
@@ -263,17 +262,24 @@ curl -X POST 'http://HOST:8080/api/admin/storage/values' \
 1. 在后台“基础设置”选择 `boltdb` 或 `redis`。
 2. Redis 模式填写 `redis_addr` 和 `redis_password`，保存时会先执行连接测试。
 3. 存储后端切换在重启后完整生效。
-4. 启动前会自动迁移旧版面板、BOT、插件配置、用户绑定和授权字段。
+
+#### 从旧版升级
+
+新版启动时不会再迁移旧数据。升级前停止 SillyGirl，备份数据目录和插件；Redis 模式还需备份 Redis 数据。用与服务相同的 `SILLYGIRL_DATA_PATH` 指向该数据目录，然后运行：
 
 ```bash
-# 只检查迁移，不写入
-go run ./cmd/storage-migrate -dry-run
+# 预览，检查迁移数量以及是否存在冲突
+go run ./cmd/storage-migrate -dry-run -plugins
 
-# 执行迁移
-go run ./cmd/storage-migrate
+# 确认备份和预览结果后再写入
+go run ./cmd/storage-migrate -plugins
 ```
 
-后台备份接口 `GET /api/admin/system-backups/current` 会生成当前数据与插件文件的 ZIP。直接复制 BoltDB 文件前应停止写入；Redis 备份使用 Redis 自身的 RDB/AOF 策略。
+也可使用发行包中的 `storage-migrate` 二进制。工具迁移旧面板、适配器配置、插件配置、用户和授权数据，并将旧管理员密码转换为 bcrypt。`-plugins` 额外将根目录脚本迁入 `plugins/local/`，复制按插件 ID 存储的内置配置和记录，改写能唯一定位的定时任务。无法定位或存在冲突时，先修正对应任务或文件再执行；只迁移存储字段时可省略 `-plugins`。
+
+工具不会改写插件源码，也不会重加密旧 `link://` 订阅或加密插件。升级前请更新插件的[注释与表单写法](plugin-development.md#旧插件升级)，并准备好使用当前实例密钥重新生成订阅链接、重新导出或安装加密插件。保留备份中的 `aes_key`，不要在升级时更换它。完成后启动新版并重新登录。
+
+后台备份接口 `GET /api/admin/system-backups/current` 可在停机前导出包含当前数据和插件文件的 ZIP。直接复制 BoltDB 文件前应停止写入；Redis 备份使用 Redis 自身的 RDB/AOF 策略。
 
 ## gRPC API
 
@@ -475,7 +481,7 @@ message ConsoleRequest {
 
 ### Python 插件示例
 
-Python 插件运行在 Python 3.12 中，通过 `sillygirl` SDK 调用 Go 主程序能力：
+Python 插件通过 `sillygirl` SDK 调用 Go 主程序能力。Docker 内置 Python 3.12，本地解释器配置见[运行时版本](plugin-development.md#运行时版本)：
 
 ```python
 """

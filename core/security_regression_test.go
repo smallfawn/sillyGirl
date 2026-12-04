@@ -13,51 +13,26 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestAesDecryptRejectsMalformedCiphertext(t *testing.T) {
-	for _, ciphertext := range [][]byte{nil, {1}, make([]byte, 16)} {
-		if _, err := AesDecrypt(ciphertext, legacyAesKey); err == nil {
-			t.Fatalf("malformed ciphertext of length %d was accepted", len(ciphertext))
-		}
+func TestAesRejectsUnauthenticatedCiphertext(t *testing.T) {
+	if _, err := DecryptByAes(base64.StdEncoding.EncodeToString(make([]byte, 16))); err == nil {
+		t.Fatal("unauthenticated format was accepted")
 	}
-
 	plaintext := []byte("round-trip")
-	ciphertext, err := AesEncrypt(plaintext, legacyAesKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := AesDecrypt(ciphertext, legacyAesKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(decoded, plaintext) {
-		t.Fatalf("round trip mismatch: got %q", decoded)
-	}
-
 	encoded, err := EncryptByAes(plaintext)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(encoded, "v2:") {
-		t.Fatalf("new ciphertext does not use authenticated format: %q", encoded)
-	}
-	decoded, err = DecryptByAes(encoded)
+	decoded, err := DecryptByAes(encoded)
 	if err != nil || !bytes.Equal(decoded, plaintext) {
 		t.Fatalf("authenticated round trip failed: decoded=%q err=%v", decoded, err)
 	}
-	tamperedPayload, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(encoded, "v2:"))
+	payload, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(encoded, "v2:"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tamperedPayload[len(tamperedPayload)-1] ^= 1
-	tampered := "v2:" + base64.StdEncoding.EncodeToString(tamperedPayload)
-	if _, err := DecryptByAes(tampered); err == nil {
-		t.Fatal("tampered authenticated ciphertext was accepted")
-	}
-
-	legacy := base64.StdEncoding.EncodeToString(ciphertext)
-	decoded, err = DecryptByAes(legacy)
-	if err != nil || !bytes.Equal(decoded, plaintext) {
-		t.Fatalf("legacy ciphertext compatibility failed: decoded=%q err=%v", decoded, err)
+	payload[len(payload)-1] ^= 1
+	if _, err := DecryptByAes("v2:" + base64.StdEncoding.EncodeToString(payload)); err == nil {
+		t.Fatal("tampered ciphertext was accepted")
 	}
 }
 
@@ -102,24 +77,12 @@ func TestLoginAttemptLimitBlocksAccountSprayingFromOneIP(t *testing.T) {
 	}
 }
 
-func TestVerifyAdminPasswordMigratesLegacyCiphertext(t *testing.T) {
-	original := password
-	t.Cleanup(func() {
-		password = original
-		_, _, _ = sillyGirl.Set("password", original)
-	})
-
-	raw := "legacy-password"
-	ciphertext, err := AesEncrypt([]byte(raw), legacyAesKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	password = base64.StdEncoding.EncodeToString(ciphertext)
-	if !verifyAdminPassword(raw) {
-		t.Fatal("legacy encrypted admin password was rejected")
-	}
-	if !isAdminPasswordHash(password) {
-		t.Fatalf("legacy password was not migrated to bcrypt: %q", password)
+func TestVerifyAdminPasswordRejectsPlaintextStorage(t *testing.T) {
+	previous := getAdminPassword()
+	t.Cleanup(func() { setAdminPassword(previous) })
+	setAdminPassword("historical-password")
+	if verifyAdminPassword("historical-password") {
+		t.Fatal("plaintext password storage was accepted")
 	}
 }
 

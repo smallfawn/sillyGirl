@@ -1,12 +1,13 @@
 {
   "name": "sillygirl-admin",
   "private": true,
-  "version": "1.1.9",
+  "version": "1.1.10",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "check:components": "node scripts/check-component-architecture.mjs",
     "check:responsive": "node scripts/check-responsive-layout.mjs",
+    "test": "node --test scripts/form-visibility.spec.mjs",
     "smoke:assets": "node scripts/smoke-built-assets.mjs",
     "build": "npm run check:components && npm run check:responsive && tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0"

@@ -90,12 +90,6 @@ func TestUpsertPluginStatusAnnotation(t *testing.T) {
 		t.Fatalf("legacy status annotation was not updated cleanly:\n%s", updated)
 	}
 
-	atStyle := "/**\n * @title Demo\n * @rule ^demo$\n */\n"
-	updated = upsertPluginStatusAnnotation(atStyle, false, NODE)
-	if !strings.Contains(updated, " * @status false\n */") {
-		t.Fatalf("@status annotation was not inserted inside the metadata block:\n%s", updated)
-	}
-
 	python := "# [title: Demo]\nprint('ok')\n"
 	updated = upsertPluginStatusAnnotation(python, true, PYTHON)
 	if !strings.Contains(updated, "# [status: true]") {
@@ -112,14 +106,14 @@ func TestUpsertPluginStatusAnnotation(t *testing.T) {
 func TestScriptCommandForPythonFunction(t *testing.T) {
 	f := &common.Function{
 		Type: PYTHON,
-		Path: filepath.Join("plugins", "daily.py"),
+		Path: filepath.Join(nodePluginsRoot(), "local", "daily.py"),
 	}
-	if got := scriptCommandForFunction(f); got != "python daily.py" {
-		t.Fatalf("scriptCommandForFunction() = %q; want %q", got, "python daily.py")
+	if got := scriptCommandForFunction(f); got != "python local/daily.py" {
+		t.Fatalf("scriptCommandForFunction() = %q; want %q", got, "python local/daily.py")
 	}
-	target, class := scriptTaskTarget("python daily.py")
-	if target != "daily.py" || class != PYTHON {
-		t.Fatalf("scriptTaskTarget() = (%q, %q); want (%q, %q)", target, class, "daily.py", PYTHON)
+	target, class := scriptTaskTarget("python local/daily.py")
+	if target != "local/daily.py" || class != PYTHON {
+		t.Fatalf("scriptTaskTarget() = (%q, %q); want (%q, %q)", target, class, "local/daily.py", PYTHON)
 	}
 }
 

@@ -99,8 +99,8 @@ def validate(path: Path, allow_inactive: bool) -> dict[str, object]:
     for token in FORBIDDEN:
         if token in source:
             errors.append(f"obsolete API or metadata: {token}")
-    if re.search(r"(?m)^\s*(?://|#)\s*@(?:title|name|desc|version|rule|cron)\b", source):
-        warnings.append("legacy @ metadata detected; use [key: value] for new plugins")
+    if re.search(r"(?m)^[ \t]*(?://|#+|\*)[ \t]*@(?:title|name|desc|version|rule|cron|depe)\b", source):
+        warnings.append("legacy @ metadata is not read; use [key: value]")
     if re.search(r"\bTODO\b", source, re.IGNORECASE):
         warnings.append("TODO placeholder remains")
 

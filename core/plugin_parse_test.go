@@ -2,10 +2,17 @@ package core
 
 import "testing"
 
+func TestPluginMetaEntriesIgnoreAtAnnotations(t *testing.T) {
+	entries := pluginMetaEntries("// [title: Current]\n * @title Old\n * @rule old")
+	if len(entries) != 1 || entries[0][2] != "Current" {
+		t.Fatalf("unexpected metadata: %v", entries)
+	}
+}
+
 func TestPluginParseDefaultIcon(t *testing.T) {
-	fn, _ := pluginParse(`/**
- * @title demo
- * @rule ^demo$
+	fn := pluginParse(`/**
+// [title: demo]
+// [rule: ^demo$]
  */`, "demo")
 	if fn.Icon != defaultPluginIconURL {
 		t.Fatalf("Icon = %q; want %q", fn.Icon, defaultPluginIconURL)
@@ -14,10 +21,10 @@ func TestPluginParseDefaultIcon(t *testing.T) {
 
 func TestPluginParseKeepsDeclaredIcon(t *testing.T) {
 	const icon = "https://example.com/custom.png"
-	fn, _ := pluginParse(`/**
- * @title demo
- * @rule ^demo$
- * @icon https://example.com/custom.png
+	fn := pluginParse(`/**
+// [title: demo]
+// [rule: ^demo$]
+// [icon: https://example.com/custom.png]
  */`, "demo")
 	if fn.Icon != icon {
 		t.Fatalf("Icon = %q; want %q", fn.Icon, icon)
@@ -25,7 +32,7 @@ func TestPluginParseKeepsDeclaredIcon(t *testing.T) {
 }
 
 func TestPluginParseLegacyCommentMetadata(t *testing.T) {
-	fn, _ := pluginParse(`//[title: 老式Node]
+	fn := pluginParse(`//[title: 老式Node]
 //[desc: 老式说明]
 // [rule: ^老式$]
 // [version: v1.2.3]
@@ -49,7 +56,7 @@ func TestPluginParseLegacyCommentMetadata(t *testing.T) {
 		t.Fatalf("legacy [param] must not register a config form")
 	}
 
-	py, _ := pluginParse(`##[title: 老式Python]
+	py := pluginParse(`##[title: 老式Python]
 ##[desc: Python说明]
 # [rule: ^py老式$]
 # [cron: 12 8 * * *]
@@ -66,7 +73,7 @@ func TestPluginParseLegacyCommentMetadata(t *testing.T) {
 }
 
 func TestPluginParseLegacyCommentMetadataWithTrailingHelp(t *testing.T) {
-	fn, _ := pluginParse(`//[title: 尾注Node] 这里是给旧市场看的字段说明
+	fn := pluginParse(`//[title: 尾注Node] 这里是给旧市场看的字段说明
 //[desc: 尾注说明] 使用方法尽量写具体
 //[version: v1.0.0] 版本格式说明
 //[rule: ^尾注$] 指令说明
@@ -84,13 +91,13 @@ func TestPluginParseLegacyCommentMetadataWithTrailingHelp(t *testing.T) {
 }
 
 func TestPluginParsePythonDocstringAtMetadata(t *testing.T) {
-	fn, _ := pluginParse(`"""
-@title Python旧式
-@desc 三引号说明
-@rule ^pynew$
-@version v1.2.4
-@public true
-@depe ["requests"]
+	fn := pluginParse(`"""
+# [title: Python旧式]
+# [desc: 三引号说明]
+# [rule: ^pynew$]
+# [version: v1.2.4]
+# [public: true]
+# [depe: ["requests"]]
 """
 `, "python-docstring-meta")
 	if fn.Title != "Python旧式" || fn.Desc != "三引号说明" || fn.Version != "v1.2.4" {
@@ -102,13 +109,13 @@ func TestPluginParsePythonDocstringAtMetadata(t *testing.T) {
 }
 
 func TestPluginParseAtMetadataEOFAndBoolVariants(t *testing.T) {
-	fn, _ := pluginParse(`/**
- * @title EOFMeta
- * @rule ^eof$
- * @public YES
- * @admin 1
- * @module on
- * @carry
+	fn := pluginParse(`/**
+// [title: EOFMeta]
+// [rule: ^eof$]
+// [public: YES]
+// [admin: 1]
+// [module: on]
+// [carry: true]
  */`, "eof-meta")
 	if fn.Title != "EOFMeta" || len(fn.Rules) != 1 || fn.Rules[0] != "^eof$" {
 		t.Fatalf("metadata at EOF parse failed: %#v", fn)
@@ -131,7 +138,7 @@ func TestPluginParseDetectsSmallCatUsage(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			fn, _ := pluginParse(test.script, "demo")
+			fn := pluginParse(test.script, "demo")
 			if fn.UsesSmallCat != test.want {
 				t.Fatalf("UsesSmallCat = %v; want %v", fn.UsesSmallCat, test.want)
 			}
@@ -153,7 +160,7 @@ func TestPluginParseDetectsV2FormUsage(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			fn, _ := pluginParse(test.script, "demo")
+			fn := pluginParse(test.script, "demo")
 			if fn.HasForm != test.want {
 				t.Fatalf("HasForm = %v; want %v", fn.HasForm, test.want)
 			}
@@ -174,7 +181,7 @@ func TestPluginParseDetectsUserFormUsage(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			fn, _ := pluginParse(test.script, "demo")
+			fn := pluginParse(test.script, "demo")
 			if fn.HasUserForm != test.want {
 				t.Fatalf("HasUserForm = %v; want %v", fn.HasUserForm, test.want)
 			}

@@ -16,8 +16,6 @@ import (
 
 const qinglongPanelsStorageKey = "qinglong_panels"
 
-var legacyQinglongPanels = MakeBucket("qinglong_panels")
-
 type QinglongPanel struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -137,29 +135,13 @@ func deleteQinglongPanel(id string) bool {
 }
 
 func getQinglongPanels() []QinglongPanel {
+	panels := []QinglongPanel{}
 	raw := strings.TrimSpace(sillyGirl.GetString(qinglongPanelsStorageKey))
 	if raw != "" {
-		panels := []QinglongPanel{}
-		if json.Unmarshal([]byte(strings.TrimPrefix(raw, "o:")), &panels) == nil {
-			return panels
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(raw, "o:")), &panels); err != nil {
+			return []QinglongPanel{}
 		}
 	}
-	panels := getLegacyQinglongPanels()
-	if len(panels) > 0 {
-		saveQinglongPanels(panels)
-	}
-	return panels
-}
-
-func getLegacyQinglongPanels() []QinglongPanel {
-	panels := []QinglongPanel{}
-	legacyQinglongPanels.Foreach(func(_, data []byte) error {
-		panel := QinglongPanel{}
-		if json.Unmarshal(data, &panel) == nil && panel.ID != "" {
-			panels = append(panels, panel)
-		}
-		return nil
-	})
 	return panels
 }
 

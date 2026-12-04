@@ -20,8 +20,6 @@ import (
 
 const smallcatPanelsStorageKey = "smallcat_panels"
 
-var legacySmallcatPanels = MakeBucket("smallcat_panels")
-
 type SmallcatPanel struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -176,29 +174,13 @@ func deleteSmallcatPanel(id string) bool {
 }
 
 func getSmallcatPanels() []SmallcatPanel {
+	panels := []SmallcatPanel{}
 	raw := strings.TrimSpace(sillyGirl.GetString(smallcatPanelsStorageKey))
 	if raw != "" {
-		panels := []SmallcatPanel{}
-		if json.Unmarshal([]byte(strings.TrimPrefix(raw, "o:")), &panels) == nil {
-			return panels
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(raw, "o:")), &panels); err != nil {
+			return []SmallcatPanel{}
 		}
 	}
-	panels := getLegacySmallcatPanels()
-	if len(panels) > 0 {
-		saveSmallcatPanels(panels)
-	}
-	return panels
-}
-
-func getLegacySmallcatPanels() []SmallcatPanel {
-	panels := []SmallcatPanel{}
-	legacySmallcatPanels.Foreach(func(_, data []byte) error {
-		panel := SmallcatPanel{}
-		if json.Unmarshal(data, &panel) == nil && panel.ID != "" {
-			panels = append(panels, panel)
-		}
-		return nil
-	})
 	return panels
 }
 

@@ -24,8 +24,16 @@ func TestRegisterNodePluginAndUserForms(t *testing.T) {
 		pluginUserFormSchemas.Set(uuid, nil)
 	})
 
-	path := filepath.Join("..", "plugins", "userFormTest.js")
-	if _, err := os.Stat(path); err != nil {
+	path := filepath.Join(t.TempDir(), "forms.js")
+	source := `const { plugin, user } = require("sillygirl");
+new plugin.Form({ enabled: plugin.Form.boolean() });
+new user.Form({
+    phone: user.Form.string().match(/^1[3-9]\d{9}$/),
+    openid: user.Form.string(),
+    remark: user.Form.string(),
+}).multiple(3).keyBy("phone");
+`
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := registerNodePluginConfigSchema(path, uuid); err != nil {

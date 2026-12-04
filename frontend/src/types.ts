@@ -158,7 +158,6 @@ export type Task = {
   }>;
   command?: string;
   trigger?: string;
-  scripts?: string[];
   created_at?: number;
   remark?: string;
   enable?: boolean;

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/smallfawn/sillyGirl/core/common"
@@ -26,14 +27,14 @@ func TestRunScriptTaskCommandUsesConfiguredRecipient(t *testing.T) {
 		UUID:  "task-recipient-test-plugin",
 		Title: "task-recipient-test.js",
 		Type:  NODE,
-		Path:  "task-recipient-test.js",
+		Path:  filepath.Join(nodePluginsRoot(), "local", "task-recipient-test.js"),
 		Handle: func(sender common.Sender) interface{} {
 			captured <- sender
 			return nil
 		},
 	})
 
-	ok := runScriptTaskCommand("node task-recipient-test.js", "", []Sender{{
+	ok := runScriptTaskCommand("node local/task-recipient-test.js", "", []Sender{{
 		Platfrom: platform,
 		BotID:    botID,
 		UserID:   userID,
@@ -44,7 +45,7 @@ func TestRunScriptTaskCommandUsesConfiguredRecipient(t *testing.T) {
 	}
 
 	sender := <-captured
-	if got := sender.GetContent(); got != "node task-recipient-test.js" {
+	if got := sender.GetContent(); got != "node local/task-recipient-test.js" {
 		t.Fatalf("content = %q, want command fallback", got)
 	}
 	if got := sender.GetImType(); got != platform {
@@ -70,7 +71,7 @@ func TestRunScriptTaskCommandUsesTriggerPhraseAndRuleParams(t *testing.T) {
 		UUID:   "task-trigger-test-plugin",
 		Title:  "task-trigger-test.js",
 		Type:   NODE,
-		Path:   "task-trigger-test.js",
+		Path:   filepath.Join(nodePluginsRoot(), "local", "task-trigger-test.js"),
 		Rules:  []string{`^查询 (\S+)$`, `^刷新$`},
 		Params: [][]string{{"account"}, {}},
 		Handle: func(sender common.Sender) interface{} {
@@ -80,7 +81,7 @@ func TestRunScriptTaskCommandUsesTriggerPhraseAndRuleParams(t *testing.T) {
 	}
 	Functions = append(append([]*common.Function{}, Functions...), function)
 
-	if ok := runScriptTaskCommand("node task-trigger-test.js", "查询 account-a", nil); !ok {
+	if ok := runScriptTaskCommand("node local/task-trigger-test.js", "查询 account-a", nil); !ok {
 		t.Fatal("script task command was not recognized")
 	}
 	sender := <-captured

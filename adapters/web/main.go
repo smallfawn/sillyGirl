@@ -160,7 +160,7 @@ func init() {
 
 func receiveWebChat(ctx *gin.Context) {
 	initWebBot()
-	rid, content, legacySend, err := webChatRequest(ctx)
+	rid, content, err := webChatRequest(ctx)
 	if err != nil {
 		core.ApiError(ctx, http.StatusBadRequest, err.Error())
 		return
@@ -187,15 +187,13 @@ func receiveWebChat(ctx *gin.Context) {
 			core.USER_ID: rid,
 			core.CONETNT: content,
 		})
-		if !legacySend {
-			core.ApiAccepted(ctx, "", []WebMessage{})
-			return
-		}
+		core.ApiAccepted(ctx, "", []WebMessage{})
+		return
 	}
-	core.ApiOK(ctx, pollWebMessages(ctx, wu, content == "" || legacySend))
+	core.ApiOK(ctx, pollWebMessages(ctx, wu, true))
 }
 
-func webChatRequest(ctx *gin.Context) (rid, content string, legacySend bool, err error) {
+func webChatRequest(ctx *gin.Context) (rid, content string, err error) {
 	if ctx.Request.Method == http.MethodPost {
 		ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, webMessageMaxBytes+4096)
 		payload := struct {
@@ -203,18 +201,20 @@ func webChatRequest(ctx *gin.Context) (rid, content string, legacySend bool, err
 			Content string `json:"ctt"`
 		}{}
 		if decodeErr := json.NewDecoder(ctx.Request.Body).Decode(&payload); decodeErr != nil {
-			return "", "", false, fmt.Errorf("请求体不是有效 JSON")
+			return "", "", fmt.Errorf("请求体不是有效 JSON")
 		}
 		payload.RID = strings.TrimSpace(payload.RID)
 		payload.Content = strings.TrimSpace(payload.Content)
 		if payload.Content == "" {
-			return "", "", false, fmt.Errorf("web_chat 消息不能为空")
+			return "", "", fmt.Errorf("web_chat 消息不能为空")
 		}
-		return payload.RID, payload.Content, false, nil
+		return payload.RID, payload.Content, nil
 	}
 	rid = strings.TrimSpace(ctx.Query("rid"))
-	content = strings.TrimSpace(ctx.Query("ctt"))
-	return rid, content, content != "", nil
+	if _, supplied := ctx.GetQuery("ctt"); supplied {
+		return "", "", fmt.Errorf("发送消息请使用 POST")
+	}
+	return rid, "", nil
 }
 
 func loadWebUser(rid string) *WebUser {

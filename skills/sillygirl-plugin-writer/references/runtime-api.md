@@ -93,6 +93,8 @@ const Config = new plugin.Form({
 const config = await Config.get();
 ```
 
+For conditional Admin fields, use `.visible(form => form.featureEnabled === true)` in JavaScript or `.visible(["===", ["field", "featureEnabled"], ["literal", True]])` in Python. The Admin UI evaluates the declared condition without executing plugin code. Hidden values remain stored.
+
 For per-user data, use `new user.Form({...})`. Validation builders include `.required().err("message")`, `.match(pattern).err("message")`, and `.test(fn)`. A `.test` callback must be self-contained because the runtime may execute it in isolation.
 
 ## Containers

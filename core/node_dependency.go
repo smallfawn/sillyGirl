@@ -110,9 +110,6 @@ var nodeSillygirlRuntimeDependencies = map[string]string{
 }
 
 var (
-	jsDocBlockPattern        = regexp.MustCompile(`(?s)/\*\*(.*?)\*/`)
-	pythonDocBlockPattern    = regexp.MustCompile(`(?s)(?:"""|''')(.*?)(?:"""|''')`)
-	dependencyMetaPattern    = regexp.MustCompile(`(?m)^\s*(?:\*\s*)?@depe\s+(.+?)\s*$`)
 	pythonDependencyPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 	pythonPackageArgPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\],<>=!~*+]*$`)
 	nodePackageArgPattern    = regexp.MustCompile(`^[A-Za-z0-9@._~/-]+$`)
@@ -161,7 +158,6 @@ func init() {
 	GinApi(GET, "/api/admin/dependencies", RequireAuth, handlePluginDependencies)
 	GinApi(POST, "/api/admin/dependencies", RequireAuth, handleInstallPluginDependency)
 	GinApi(POST, "/api/admin/dependency-deletions", RequireAuth, handleRemovePluginDependency)
-	GinApi(POST, "/api/admin/dependency-deletions/:runtime/:plugin/*package", RequireAuth, handleRemovePluginDependency)
 
 	GinApi(GET, "/api/admin/dependency-registries/:runtime", RequireAuth, handlePluginDependencyRegistry)
 	GinApi(POST, "/api/admin/dependency-registries/:runtime", RequireAuth, handleSetPluginDependencyRegistry)
@@ -499,11 +495,7 @@ func handleInstallPluginDependency(ctx *gin.Context) {
 
 func handleRemovePluginDependency(ctx *gin.Context) {
 	req := nodeDependencyRequest{}
-	if runtime := strings.TrimSpace(ctx.Param("runtime")); runtime != "" {
-		req.Runtime = runtime
-		req.Plugin = ctx.Param("plugin")
-		req.Package = strings.TrimPrefix(ctx.Param("package"), "/")
-	} else if err := ctx.ShouldBindJSON(&req); err != nil {
+	if err := ctx.ShouldBindJSON(&req); err != nil {
 		ApiFail(ctx, err.Error())
 		return
 	}
@@ -683,7 +675,6 @@ func discoverNodePluginScripts(root string) []nodePluginScriptEntry {
 		}
 		value := filepath.Join(root, file.Name())
 		if !file.IsDir() {
-			appendScript(value, file)
 			continue
 		}
 		children, err := os.ReadDir(value)
@@ -742,7 +733,7 @@ func pluginScriptPath(name string, runtime string) (string, error) {
 		return "", fmt.Errorf("请选择 %s 脚本插件", dependencyRuntimeLabel(runtime))
 	}
 	parts := strings.Split(name, "/")
-	if len(parts) > 2 || strings.Contains(name, "..") || strings.ContainsAny(name, `\:`) {
+	if len(parts) != 2 || strings.Contains(name, "..") || strings.ContainsAny(name, `\:`) {
 		return "", errors.New("插件名称不合法")
 	}
 	for _, part := range parts {
@@ -758,20 +749,6 @@ func pluginScriptPath(name string, runtime string) (string, error) {
 	}
 	if info, err := os.Stat(index); err == nil && !info.IsDir() {
 		return checkedNodeScriptPath(index)
-	}
-	if len(parts) == 1 {
-		matches := []string{}
-		for _, entry := range discoverNodePluginScripts(root) {
-			if entry.Class == runtime && strings.EqualFold(nodePluginNameFromPath(entry.Path), name) {
-				matches = append(matches, entry.Path)
-			}
-		}
-		if len(matches) == 1 {
-			return matches[0], nil
-		}
-		if len(matches) > 1 {
-			return "", fmt.Errorf("存在多个同名插件，请使用 发布者/%s", name)
-		}
 	}
 	dir := filepath.Clean(filepath.Join(root, name))
 	rel, err = filepath.Rel(root, dir)
@@ -1346,33 +1323,13 @@ func parseDeclaredModuleDependencies(content string, runtime string) []string {
 func declaredDependencyMetaValues(content string) []string {
 	values := []string{}
 	for _, entry := range pluginMetaEntries(content) {
-		if len(entry) < 3 {
+		if entry[1] != "depe" {
 			continue
 		}
-		key := normalizePluginMetaKey(entry[1])
-		if key != "depe" {
-			continue
+		var dependencies []string
+		if err := json.Unmarshal([]byte(entry[2]), &dependencies); err == nil {
+			values = append(values, dependencies...)
 		}
-		values = appendDependencyMetaValues(values, entry[2])
-	}
-	block := ""
-	if match := jsDocBlockPattern.FindStringSubmatch(content); len(match) > 1 {
-		block = match[1]
-	}
-	if block == "" {
-		if match := pythonDocBlockPattern.FindStringSubmatch(content); len(match) > 1 {
-			block = match[1]
-		}
-	}
-	if block == "" {
-		return values
-	}
-	matches := dependencyMetaPattern.FindAllStringSubmatch(block, -1)
-	for _, match := range matches {
-		if len(match) < 2 {
-			continue
-		}
-		values = appendDependencyMetaValues(values, match[1])
 	}
 	return values
 }
@@ -1414,30 +1371,6 @@ func normalizePluginModuleDependency(value string, runtime string) (string, bool
 		return "", false
 	}
 	return "./" + name, true
-}
-
-func appendDependencyMetaValues(values []string, raw string) []string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return values
-	}
-	list := []string{}
-	if err := json.Unmarshal([]byte(raw), &list); err == nil {
-		return append(values, list...)
-	}
-	manifest := map[string]string{}
-	if err := json.Unmarshal([]byte(raw), &manifest); err == nil {
-		for name := range manifest {
-			values = append(values, name)
-		}
-		return values
-	}
-	for _, item := range strings.FieldsFunc(raw, func(r rune) bool {
-		return r == ',' || r == '，' || r == ' ' || r == '\t'
-	}) {
-		values = append(values, strings.Trim(item, `"'`))
-	}
-	return values
 }
 
 func normalizeDependencyNames(values []string) []string {
@@ -1604,6 +1537,9 @@ func ensureNodeSillygirlModule(dir string) error {
 		return err
 	}
 	if err := copyNodeRuntimeFile("srpc.js", filepath.Join(moduleDir, "srpc.js")); err != nil {
+		return err
+	}
+	if err := copyNodeFormRuntime(moduleDir); err != nil {
 		return err
 	}
 	if err := writeFileIfChanged(filepath.Join(moduleDir, "sillygirl.d.ts"), []byte(typeat), 0644); err != nil {
@@ -1894,7 +1830,7 @@ func refreshPluginConfigSchemas(pluginName, runtime string) error {
 			failures = append(failures, fmt.Sprintf("%s: %v", plugin.Name, err))
 			continue
 		}
-		f, _ := pluginParse(string(data), nameUuid(plugin.Name))
+		f := pluginParse(string(data), nameUuid(plugin.Name))
 		if f == nil || (!f.HasForm && !f.HasUserForm) {
 			continue
 		}

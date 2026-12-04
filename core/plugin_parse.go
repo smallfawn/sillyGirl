@@ -10,8 +10,7 @@ import (
 )
 
 var (
-	pluginMetaPattern        = regexp.MustCompile(`(?m)^[ \t]*(?:\*[ \t]?)?@([\d\w+-]+)(?:[ \t]+([^\r\n]+?))?[ \t]*$`)
-	legacyPluginMetaPattern  = regexp.MustCompile(`(?m)^[ \t]*(?://|#+)[ \t]*\[[ \t]*([\d\w+-]+)[ \t]*:[ \t]*(.*)[ \t]*\][^\r\n]*$`)
+	pluginMetaPattern        = regexp.MustCompile(`(?m)^[ \t]*(?://|#+)[ \t]*\[[ \t]*([\d\w+-]+)[ \t]*:[ \t]*(.*)[ \t]*\][^\r\n]*$`)
 	optionalRuleParamPattern = regexp.MustCompile(`\[([^\s\[\]]+)\]`)
 	multiSpacePattern        = regexp.MustCompile("\x20{2,}")
 	classTokenPattern        = regexp.MustCompile(`\S+`)
@@ -20,8 +19,7 @@ var (
 	userFormCallPattern      = regexp.MustCompile(`\b(?:new\s+)?user\s*\.\s*Form\s*\(`)
 )
 
-func pluginParse(script string, uuid string) (*common.Function, []func()) {
-	var cbs = []func(){}
+func pluginParse(script string, uuid string) *common.Function {
 	var rules []string
 	var admin bool
 	var statusEnabled = true
@@ -42,27 +40,12 @@ func pluginParse(script string, uuid string) (*common.Function, []func()) {
 	var usesSmallCat = smallCatCallPattern.MatchString(script)
 	var carry bool
 	var classes = []string{}
-	ks := map[string]bool{}
 	ress := pluginMetaEntries(script)
 	for _, res := range ress {
 		switch res[1] {
 		case "rule":
 			rule := strings.TrimSpace(res[2])
-			rule = parseReply3(rule, func(s1, s2 string) {
-				k := s1 + "." + s2
-				if _, ok := ks[k]; !ok { //已改成表单提交触发
-					// cbs = append(cbs, func() {
-					// 	storage.Watch(MakeBucket(s1), s2, func(old, new, key string) *storage.Final {
-					// 		return &storage.Final{
-					// 			EndFunc: func() {
-					// 				plugins.Set(uuid, "reload")
-					// 			},
-					// 		}
-					// 	}, uuid)
-					// })
-					ks[k] = true
-				}
-			})
+			rule = parseReply2(rule)
 			_rs := []string{}
 		FR:
 			ress := optionalRuleParamPattern.FindAllStringSubmatch(rule, -1)
@@ -168,28 +151,17 @@ func pluginParse(script string, uuid string) (*common.Function, []func()) {
 		UsesSmallCat: usesSmallCat,
 		Carry:        carry,
 		Classes:      classes,
-	}, cbs
+	}
 }
 
 func pluginMetaEntries(script string) [][]string {
 	entries := [][]string{}
-	for _, match := range legacyPluginMetaPattern.FindAllStringSubmatch(script, -1) {
-		key := normalizePluginMetaKey(match[1])
-		if key == "" {
-			continue
-		}
-		entries = append(entries, []string{match[0], key, strings.TrimSpace(match[2])})
-	}
 	for _, match := range pluginMetaPattern.FindAllStringSubmatch(script, -1) {
 		key := normalizePluginMetaKey(match[1])
 		if key == "" {
 			continue
 		}
-		value := ""
-		if len(match) >= 3 {
-			value = strings.TrimSpace(match[2])
-		}
-		entries = append(entries, []string{match[0], key, value})
+		entries = append(entries, []string{match[0], key, strings.TrimSpace(match[2])})
 	}
 	return entries
 }

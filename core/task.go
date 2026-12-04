@@ -39,20 +39,18 @@ type Sender struct {
 }
 
 type Tasks struct {
-	Index     int           `json:"id"`       //编号 顺序编号
-	ID        string        `json:"task_id"`  //任务ID
-	Title     string        `json:"title"`    //任务名
-	Schedule  string        `json:"schedule"` //计划时间
-	Senders   []Sender      `json:"senders"`  //发送人
-	Command   string        `json:"command"`  //消息指令
-	Trigger   string        `json:"trigger"`  //定时执行时注入的触发口令
-	Scripts   []string      `json:"scripts"`  //兼容旧任务的脚本列表
-	CronID    int           `json:"cron_id"`
-	CreatedAt int           `json:"created_at"` //创建时间戳(秒)转换成日期
-	Remark    string        `json:"remark"`
-	Enable    bool          `json:"enable"`
-	Handle    func()        `json:"-"`
-	Icons     []interface{} `json:"icons"`
+	Index     int      `json:"id"`       //编号 顺序编号
+	ID        string   `json:"task_id"`  //任务ID
+	Title     string   `json:"title"`    //任务名
+	Schedule  string   `json:"schedule"` //计划时间
+	Senders   []Sender `json:"senders"`  //发送人
+	Command   string   `json:"command"`  //消息指令
+	Trigger   string   `json:"trigger"`  //定时执行时注入的触发口令
+	CronID    int      `json:"cron_id"`
+	CreatedAt int      `json:"created_at"` //创建时间戳(秒)转换成日期
+	Remark    string   `json:"remark"`
+	Enable    bool     `json:"enable"`
+	Handle    func()   `json:"-"`
 }
 
 var pts = []*Tasks{}
@@ -78,10 +76,7 @@ func scriptCommandForFunction(f *common.Function) string {
 		return ""
 	}
 	name := nodePluginIdentityFromPath(f.Path)
-	if strings.TrimSpace(name) == "" {
-		name = strings.TrimSuffix(strings.TrimSuffix(f.Title, ".js"), ".py")
-	}
-	if name == "" {
+	if strings.Count(name, "/") != 1 {
 		return ""
 	}
 	switch f.Type {
@@ -123,9 +118,8 @@ func pluginCronTask(f *common.Function, platform string) *Tasks {
 		Schedule: f.Cron[platform],
 		Command:  scriptCommandForFunction(f),
 		Trigger:  pluginCronTaskTrigger(pluginCronTaskID(f.UUID, platform)),
-		Scripts:  []string{f.UUID},
 		Senders:  pluginCronTaskSenders(pluginCronTaskID(f.UUID, platform)),
-		Remark:   "来自脚本注释 @cron",
+		Remark:   "来自脚本的 Cron 声明",
 		Enable:   pluginCronTaskEnabled(f.UUID, platform),
 	}
 }
@@ -171,7 +165,7 @@ func pluginCronTaskEnabled(uuid, platform string) bool {
 }
 
 // setTaskEnabled keeps task state independent from the plugin status metadata.
-// Plugin @cron rows use their own persisted flag; ordinary tasks keep their
+// Plugin Cron rows use their own persisted flag; ordinary tasks keep their
 // existing persisted enable field.
 func setTaskEnabled(taskID string, enabled bool) error {
 	taskID = strings.TrimSpace(taskID)
@@ -329,41 +323,7 @@ func findScriptFunctionByTask(taskID, command string) (*common.Function, string)
 
 func RegistTasks(pt *Tasks) {
 	pt.Handle = func() {
-		content := taskTriggerContent(pt.Trigger, pt.Command)
-		if runScriptTaskCommand(pt.Command, pt.Trigger, pt.Senders) {
-			return
-		}
-		for _, meta := range pt.Senders {
-			adapter, _ := GetAdapter(meta.Platfrom, meta.BotID)
-			if adapter != nil {
-				sender := adapter.Sender2(nil)
-				sender.SetFsps(&common.FakerSenderParams{
-					Content: content,
-					ChatID:  meta.ChatID,
-					UserID:  meta.UserID,
-				})
-				for _, script := range pt.Scripts {
-					for _, function := range Functions {
-						if function.UUID == script {
-							if !pluginExecutionEnabled(function) {
-								break
-							}
-							for i := range function.Rules {
-								reg, err := functionRulePattern(function, i)
-								if err == nil {
-									if res := reg.FindStringSubmatch(content); len(res) > 0 {
-										sender.SetMatch(res[1:])
-										sender.SetParams(function.Params[i])
-									}
-								}
-							}
-							function.Handle(sender)
-							break
-						}
-					}
-				}
-			}
-		}
+		runScriptTaskCommand(pt.Command, pt.Trigger, pt.Senders)
 	}
 	if !pt.Enable {
 		pt.CronID = 0
@@ -454,22 +414,6 @@ func init() {
 		current, _, begin, end := paginationBounds(current, pageSize, rr.Total)
 		rr.Page = current
 		rr.Data = rows[begin:end]
-		for i := range rr.Data {
-			rr.Data[i].Icons = []interface{}{}
-			for _, script := range rr.Data[i].Scripts {
-				for _, f := range Functions {
-					if f.UUID == script {
-						if f.Icon != "" {
-							rr.Data[i].Icons = append(rr.Data[i].Icons, map[string]interface{}{
-								"link":  f.Icon,
-								"title": f.Title,
-							})
-							break
-						}
-					}
-				}
-			}
-		}
 		ApiList(ctx, rr.Data, rr.Total, map[string]interface{}{"page": rr.Page, "time": rr.Time})
 	})
 	saveTask := func(ctx *gin.Context) {
@@ -533,7 +477,6 @@ func init() {
 				if v, ok := value.(string); ok {
 					tp.Command = v
 					if isScriptTaskCommand(v) {
-						tp.Scripts = nil
 						tp.Remark = ""
 					}
 				}
@@ -542,9 +485,8 @@ func init() {
 					tp.Trigger = strings.TrimSpace(v)
 				}
 			case "scripts":
-				if v, ok := value.([]interface{}); ok {
-					tp.Scripts = toStringSlice(v)
-				}
+				ApiUnprocessable(ctx, "请使用发布者路径的脚本命令，不再支持 scripts 列表")
+				return
 			case "enable":
 				v, ok := value.(bool)
 				if !ok {
@@ -893,10 +835,9 @@ func scriptTaskTarget(command string) (string, string) {
 func scriptFunctionByCommandTarget(target string, class string) *common.Function {
 	cleanTarget := strings.Trim(strings.TrimSpace(filepath.ToSlash(target)), `"'./`)
 	cleanTarget = strings.TrimSuffix(strings.TrimSuffix(cleanTarget, ".js"), ".py")
-	if cleanTarget == "" {
+	if strings.Count(cleanTarget, "/") != 1 {
 		return nil
 	}
-	var fallback *common.Function
 	for _, f := range Functions {
 		if f == nil || f.Type != class {
 			continue
@@ -905,16 +846,8 @@ func scriptFunctionByCommandTarget(target string, class string) *common.Function
 		if strings.EqualFold(identity, cleanTarget) {
 			return f
 		}
-		pluginName := nodePluginNameFromPath(f.Path)
-		title := strings.TrimSuffix(strings.TrimSuffix(f.Title, ".js"), ".py")
-		if strings.EqualFold(pluginName, cleanTarget) || strings.EqualFold(title, cleanTarget) {
-			if fallback != nil && fallback != f {
-				return nil
-			}
-			fallback = f
-		}
 	}
-	return fallback
+	return nil
 }
 
 func updatePluginCronAnnotation(f *common.Function, _ string, schedule string) error {
@@ -973,153 +906,59 @@ func updatePluginStatusAnnotation(f *common.Function, enabled bool) error {
 }
 
 func upsertPluginStatusAnnotation(script string, enabled bool, scriptType ...string) string {
+	return upsertPluginAnnotation(script, "status", fmt.Sprintf("%t", enabled), scriptType...)
+}
+
+func upsertPluginCronAnnotation(script, schedule string, scriptType ...string) string {
+	return upsertPluginAnnotation(script, "cron", strings.TrimSpace(schedule), scriptType...)
+}
+
+func upsertPluginAnnotation(script, key, value string, scriptType ...string) string {
 	newline := "\n"
 	if strings.Contains(script, "\r\n") {
 		newline = "\r\n"
 	}
-	kind := ""
-	if len(scriptType) > 0 {
-		kind = scriptType[0]
-	}
-	value := fmt.Sprintf("%t", enabled)
 	lines := strings.Split(strings.ReplaceAll(script, "\r\n", "\n"), "\n")
-	legacyStatusLine := regexp.MustCompile(`(?i)^(\s*(?://|#+)\s*\[\s*status\s*:\s*)(.*?)(\s*\](?:[^\r\n]*)?)$`)
-	atStatusLine := regexp.MustCompile(`(?i)^(\s*(?:\*\s*)?@status)(?:\s+.*?)?\s*$`)
+	pattern := regexp.MustCompile(`(?i)^([ 	]*(?://|#+)[ 	]*\[[ 	]*` + regexp.QuoteMeta(key) + `[ 	]*:[ 	]*)(.*?)([ 	]*\][^\r\n]*)$`)
+	out := make([]string, 0, len(lines)+2)
 	updated := false
-	out := make([]string, 0, len(lines)+1)
 	for _, line := range lines {
-		if match := legacyStatusLine.FindStringSubmatch(line); len(match) != 0 {
-			if !updated {
+		if match := pattern.FindStringSubmatch(line); len(match) != 0 {
+			if !updated && value != "" {
 				out = append(out, match[1]+value+match[3])
 			}
 			updated = true
 			continue
 		}
-		if match := atStatusLine.FindStringSubmatch(line); len(match) != 0 {
-			if !updated {
-				out = append(out, match[1]+" "+value)
-			}
-			updated = true
-			continue
-		}
 		out = append(out, line)
 	}
-	if updated {
-		return strings.Join(out, newline)
-	}
-
-	lastMeta := -1
-	metaStyle := ""
-	for i, line := range out {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" && lastMeta < 0 {
-			continue
-		}
-		if i == 0 && strings.HasPrefix(strings.TrimPrefix(line, "\ufeff"), "#!") {
-			continue
-		}
-		if pluginLegacyMetaLinePattern.MatchString(line) {
-			lastMeta = i
-			metaStyle = "legacy"
-			continue
-		}
-		if pluginMetaPattern.MatchString(line) {
-			lastMeta = i
-			metaStyle = "at"
-			continue
-		}
-		if lastMeta < 0 && (trimmed == "/**" || trimmed == "/*" || trimmed == `"""` || trimmed == "'''") {
-			continue
-		}
-		break
-	}
-	insert := ""
-	if metaStyle == "at" {
-		prefix := regexp.MustCompile(`^(\s*(?:\*\s*)?)@`).FindStringSubmatch(out[lastMeta])
-		if len(prefix) != 0 {
-			insert = prefix[1] + "@status " + value
-		}
-	} else if metaStyle == "legacy" {
-		prefix := regexp.MustCompile(`^(\s*(?://|#+)\s*)\[`).FindStringSubmatch(out[lastMeta])
-		if len(prefix) != 0 {
-			insert = prefix[1] + "[status: " + value + "]"
-		}
-	}
-	if insert != "" {
-		out = append(out[:lastMeta+1], append([]string{insert}, out[lastMeta+1:]...)...)
+	if updated || value == "" {
 		return strings.Join(out, newline)
 	}
 	prefix := "//"
-	if kind == PYTHON {
+	if len(scriptType) != 0 && scriptType[0] == PYTHON {
 		prefix = "#"
 	}
 	insertAt := 0
-	if len(out) != 0 && strings.HasPrefix(strings.TrimPrefix(out[0], "\ufeff"), "#!") {
+	if len(out) > 0 && strings.HasPrefix(strings.TrimPrefix(out[0], "\ufeff"), "#!") {
 		insertAt = 1
 	}
-	out = append(out[:insertAt], append([]string{prefix + " [status: " + value + "]", ""}, out[insertAt:]...)...)
-	return strings.Join(out, newline)
-}
-
-func upsertPluginCronAnnotation(script, schedule string, scriptType ...string) string {
-	newline := "\n"
-	if strings.Contains(script, "\r\n") {
-		newline = "\r\n"
-	}
-	kind := ""
-	if len(scriptType) > 0 {
-		kind = scriptType[0]
-	}
-	lines := strings.Split(strings.ReplaceAll(script, "\r\n", "\n"), "\n")
-	cronLine := regexp.MustCompile(`^(\s*(?://|#+)\s*\[\s*cron\s*:\s*)(.*?)(\s*\]\s*)$|^(\s*\*\s*@cron\s+)(.+?)\s*$`)
-	updated := false
-	out := make([]string, 0, len(lines)+1)
-	for _, line := range lines {
-		if match := cronLine.FindStringSubmatch(line); len(match) != 0 {
-			if !updated && schedule != "" {
-				if match[1] != "" {
-					out = append(out, match[1]+formatCronMetaValue(schedule)+match[3])
-				} else {
-					out = append(out, match[4]+formatCronMetaValue(schedule))
-				}
-			}
-			updated = true
-			continue
-		}
-		out = append(out, line)
-	}
-	if !updated && schedule != "" {
-		prefix := "//"
-		if kind == PYTHON {
-			prefix = "#"
-		}
-		insert := prefix + " [cron: " + formatCronMetaValue(schedule) + "]"
-		inserted := false
-		lastMeta := -1
-		for i, line := range out {
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" && lastMeta < 0 {
-				continue
-			}
-			if pluginLegacyMetaLinePattern.MatchString(line) {
-				lastMeta = i
-				continue
-			}
+	prefixPattern := regexp.MustCompile(`^([ \t]*(?://|#+)[ \t]*)\[`)
+	for index := insertAt; index < len(out); index++ {
+		if match := prefixPattern.FindStringSubmatch(out[index]); len(match) != 0 {
+			prefix = strings.TrimRight(match[1], " \t")
+		} else {
 			break
 		}
-		if lastMeta >= 0 {
-			out = append(out[:lastMeta+1], append([]string{insert}, out[lastMeta+1:]...)...)
-			inserted = true
-		}
-		if !inserted {
-			out = append([]string{insert, ""}, out...)
-		}
+		insertAt = index + 1
 	}
+	line := prefix + " [" + key + ": " + value + "]"
+	inserted := []string{line}
+	if insertAt == 0 {
+		inserted = append(inserted, "")
+	}
+	out = append(out[:insertAt], append(inserted, out[insertAt:]...)...)
 	return strings.Join(out, newline)
-}
-
-func formatCronMetaValue(schedule string) string {
-	return strings.TrimSpace(schedule)
 }
 
 type byCreatedAt2 []*Tasks

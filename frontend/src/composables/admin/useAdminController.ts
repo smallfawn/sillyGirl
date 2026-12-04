@@ -53,7 +53,7 @@ import { useRepliesAdmin } from "./useRepliesAdmin";
 import { usePanelsAdmin, type AdminPanelsResponse } from "./usePanelsAdmin";
 import { useStorageAdmin } from "./useStorageAdmin";
 import { useTasksAdmin } from "./useTasksAdmin";
-import { pluginConfigFieldVisible as resolvePluginConfigFieldVisible } from "./visibleWhen";
+import { pluginConfigFieldVisible as resolvePluginConfigFieldVisible } from "./formVisibility";
 
 export function useAdminController() {
   type WebChatMessage = {
@@ -96,12 +96,12 @@ export function useAdminController() {
     "masters",
     "settings",
   ];
-  const legacyContainerPages: ContainerKind[] = [
+  const containerKinds: ContainerKind[] = [
     "qinglong",
     "daidai",
     "smallcat",
   ];
-  const legacyMessageToolPages: MessageToolKind[] = [
+  const messageToolKinds: MessageToolKind[] = [
     "carry",
     "reply",
     "messages",
@@ -530,27 +530,15 @@ export function useAdminController() {
 
   function pageFromPath(): PageKey {
     const path = window.location.pathname.replace(/^\/admin\/?/, "/");
-    if (path.startsWith("/script/") || path === "/scripts") {
-      window.history.replaceState({}, "", "/admin/plugins");
-      return "plugins";
-    }
     const key = path.split("/").filter(Boolean)[0] || "welcome";
-    if (legacyContainerPages.includes(key as ContainerKind))
-      return "containers";
-    if (legacyMessageToolPages.includes(key as MessageToolKind))
-      return "message-tools";
-    if (key === "plugin-configs") {
-      window.history.replaceState({}, "", "/admin/plugins");
-      return "plugins";
-    }
     return validPages.includes(key as PageKey) ? (key as PageKey) : "welcome";
   }
 
   function containerKindFromPath(): ContainerKind {
     const path = window.location.pathname.replace(/^\/admin\/?/, "/");
     const parts = path.split("/").filter(Boolean);
-    const key = parts[0] === "containers" ? parts[1] : parts[0];
-    return legacyContainerPages.includes(key as ContainerKind)
+    const key = parts[0] === "containers" ? parts[1] : "";
+    return containerKinds.includes(key as ContainerKind)
       ? (key as ContainerKind)
       : "qinglong";
   }
@@ -558,8 +546,8 @@ export function useAdminController() {
   function messageToolKindFromPath(): MessageToolKind {
     const path = window.location.pathname.replace(/^\/admin\/?/, "/");
     const parts = path.split("/").filter(Boolean);
-    const key = parts[0] === "message-tools" ? parts[1] : parts[0];
-    return legacyMessageToolPages.includes(key as MessageToolKind)
+    const key = parts[0] === "message-tools" ? parts[1] : "";
+    return messageToolKinds.includes(key as MessageToolKind)
       ? (key as MessageToolKind)
       : "carry";
   }
@@ -1448,22 +1436,13 @@ export function useAdminController() {
     const metaKeyWanted = key.toLowerCase();
     let value = "";
     for (const line of String(content || "").split(/\r?\n/)) {
-      const legacy =
+      const match =
         /^[ \t]*(?:\/\/|#+)[ \t]*\[[ \t]*([\d\w+-]+)[ \t]*:[ \t]*(.*)[ \t]*\][^\r\n]*$/.exec(
           line,
         );
-      if (legacy) {
-        const metaKey = String(legacy[1] || "").toLowerCase();
-        const metaValue = String(legacy[2] || "").trim();
-        if (metaKey === metaKeyWanted && metaValue) value = metaValue;
-        continue;
-      }
-      const at = /^[ \t]*(?:\*[ \t]*)?@([\d\w+-]+)(?:[ \t]+(.+?))?[ \t]*$/.exec(
-        line,
-      );
-      if (!at) continue;
-      const metaKey = String(at[1] || "").toLowerCase();
-      const metaValue = String(at[2] || "").trim();
+      if (!match) continue;
+      const metaKey = String(match[1] || "").toLowerCase();
+      const metaValue = String(match[2] || "").trim();
       if (metaKey === metaKeyWanted && metaValue) value = metaValue;
     }
     return value;
@@ -2174,7 +2153,6 @@ export function useAdminController() {
   function pluginConfigFieldVisible(field: { key: string; prop: any }) {
     return resolvePluginConfigFieldVisible(field, {
       form: pluginConfigs.form,
-      schemaProperties: pluginConfigs.selected?.schema?.properties,
     });
   }
   async function savePluginConfig() {

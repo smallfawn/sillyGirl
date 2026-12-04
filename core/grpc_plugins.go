@@ -99,6 +99,9 @@ func initNodePlugins() {
 				}
 				continue
 			}
+			if len(parts) != 2 {
+				continue
+			}
 			class, script := CheckMainIndex(filepath.Base(clean))
 			if !script {
 				continue
@@ -174,7 +177,7 @@ func addNodePluginLocked(path, name, class string) error {
 	rf := unloadNodePluginLocked(uuid)
 	// plugins_id.Store(uuid, path)
 	// fmt.Println("add,", uuid, name)
-	f, cbs := pluginParse(script, uuid)
+	f := pluginParse(script, uuid)
 	f.Reload = func() { //重载
 		AddNodePlugin(path, name, class)
 	}
@@ -387,9 +390,6 @@ func addNodePluginLocked(path, name, class string) error {
 		}
 		return nil
 	}
-	for _, cb := range cbs {
-		cb()
-	}
 	if pluginExecutionEnabled(f) { //!f.OnStart &&
 		if rf == nil {
 			// console.Log("已加载 %s%s", f.Title, f.Suffix)
@@ -531,7 +531,7 @@ interface SillyGirlSchemaNode {
     min(value: number): SillyGirlSchemaNode;
     max(value: number): SillyGirlSchemaNode;
     widget(value: string): SillyGirlSchemaNode;
-    visibleWhen(field: string | Array<{ field: string; op?: string; value: any }>, op?: string, value?: any): SillyGirlSchemaNode;
+    visible(condition: (form: Readonly<Record<string, any>>) => boolean): SillyGirlSchemaNode;
     toJSON(): Record<string, any>;
 }
 declare class SchemaNode implements SillyGirlSchemaNode {
@@ -556,7 +556,7 @@ declare class SchemaNode implements SillyGirlSchemaNode {
     min(value: number): this;
     max(value: number): this;
     widget(value: string): this;
-    visibleWhen(field: string | Array<{ field: string; op?: string; value: any }>, op?: string, value?: any): this;
+    visible(condition: (form: Readonly<Record<string, any>>) => boolean): this;
     toJSON(): Record<string, any>;
 }
 declare const formHelpers: {

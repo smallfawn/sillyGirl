@@ -1,4 +1,4 @@
-export const SILLYGIRL_VERSION = '1.1.9';
+export const SILLYGIRL_VERSION = '1.1.10';
 
 declare global {
   interface Window {

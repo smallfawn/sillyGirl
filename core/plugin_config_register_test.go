@@ -26,9 +26,14 @@ func TestRegisterNodePluginConfigSchema(t *testing.T) {
 	scriptPath := filepath.Join(dir, "config-plugin.js")
 	script := `
 const { plugin } = require("sillygirl");
-new plugin.Form({
+const fields = {
+  mode: plugin.Form.select({ auto: "Automatic", manual: "Manual" }).default("auto"),
   token: plugin.Form.string().title("Token").default("abc")
-});
+    .visible(form => form.mode === "manual"),
+  settings: plugin.Form.object({ tag: plugin.Form.string() }).required(["tag"])
+};
+if (plugin.Form.defaults(fields).mode !== "auto") throw new Error("mode default was lost");
+new plugin.Form(fields);
 `
 	if err := os.WriteFile(scriptPath, []byte(script), 0644); err != nil {
 		t.Fatal(err)
@@ -37,9 +42,9 @@ new plugin.Form({
 	if err := registerNodePluginConfigSchema(scriptPath, uuid); err != nil {
 		t.Fatalf("registerNodePluginConfigSchema failed: %v", err)
 	}
-	got := pluginConfigSchemas.GetString(uuid)
-	if !strings.Contains(got, `"token"`) || !strings.Contains(got, `"Token"`) {
-		t.Fatalf("schema was not stored correctly: %s", got)
+	properties := assertRegisteredConditionalForm(t, uuid)
+	if required := string(properties["settings"]["required"]); required != `["tag"]` {
+		t.Fatalf("preload changed the list of required properties: %s", required)
 	}
 }
 
@@ -62,9 +67,14 @@ optional_dependency.initialize().configure()
 
 from sillygirl import plugin
 
-plugin.Form({
-    "token": plugin.Form.string().title("Token").default("abc")
-})
+mode = plugin.Form.select({"auto": "Automatic", "manual": "Manual"}).default("auto")
+defaults = plugin.Form.defaults({"token": plugin.Form.string().default("abc")})
+fields = {
+    "mode": mode,
+    "token": plugin.Form.string().title("Token").default(defaults["token"])
+        .visible(["===", ["field", "mode"], ["literal", "manual"]]),
+}
+plugin.Form(fields)
 `
 	if err := os.WriteFile(scriptPath, []byte(script), 0644); err != nil {
 		t.Fatal(err)
@@ -73,17 +83,37 @@ plugin.Form({
 	if err := registerPythonPluginConfigSchema(scriptPath, uuid); err != nil {
 		t.Fatalf("registerPythonPluginConfigSchema failed: %v", err)
 	}
-	got := pluginConfigSchemas.GetString(uuid)
-	if !strings.Contains(got, `"token"`) || !strings.Contains(got, `"Token"`) {
-		t.Fatalf("schema was not stored correctly: %s", got)
+	assertRegisteredConditionalForm(t, uuid)
+}
+
+func assertRegisteredConditionalForm(t *testing.T, uuid string) map[string]map[string]json.RawMessage {
+	t.Helper()
+	var schema struct {
+		Properties map[string]map[string]json.RawMessage `json:"properties"`
 	}
+	stored := strings.TrimPrefix(pluginConfigSchemas.GetString(uuid), "o:")
+	if err := json.Unmarshal([]byte(stored), &schema); err != nil {
+		t.Fatalf("invalid stored schema: %v: %s", err, stored)
+	}
+	token := schema.Properties["token"]
+	if string(token["title"]) != `"Token"` || string(token["default"]) != `"abc"` || string(schema.Properties["mode"]["default"]) != `"auto"` {
+		t.Fatalf("schema lost its fields or defaults: %s", stored)
+	}
+	want, err := os.ReadFile(filepath.Join("..", "proto3", "fixtures", "conditional-form-rule.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule := string(token["ui:visible"]); rule != strings.TrimSpace(string(want)) {
+		t.Fatalf("unexpected serialized visibility rule: %s, want %s", rule, want)
+	}
+	return schema.Properties
 }
 
 func TestPythonConfigPreloadStubsMissingDependencies(t *testing.T) {
 	bin, args := anyPythonCommandForTest(t)
 	dir := t.TempDir()
-	runtimeDir := filepath.Join(dir, "runtime")
-	if err := os.MkdirAll(runtimeDir, 0755); err != nil {
+	runtimeDir := t.TempDir()
+	if err := copyPythonRuntimeFile("sillygirl_form.py", filepath.Join(runtimeDir, "sillygirl_form.py")); err != nil {
 		t.Fatal(err)
 	}
 	preload, err := ensurePythonConfigPreload(runtimeDir)
@@ -132,8 +162,8 @@ raise RuntimeError("business code ran after config export")
 func TestPythonConfigPreloadSkipsBusinessCode(t *testing.T) {
 	bin, args := anyPythonCommandForTest(t)
 	dir := t.TempDir()
-	runtimeDir := filepath.Join(dir, "runtime")
-	if err := os.MkdirAll(runtimeDir, 0755); err != nil {
+	runtimeDir := t.TempDir()
+	if err := copyPythonRuntimeFile("sillygirl_form.py", filepath.Join(runtimeDir, "sillygirl_form.py")); err != nil {
 		t.Fatal(err)
 	}
 	preload, err := ensurePythonConfigPreload(runtimeDir)

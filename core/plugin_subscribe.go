@@ -924,7 +924,7 @@ func githubPluginSourceItems(address string) ([]*common.Function, error) {
 			script := string(data)
 			dependencies = parseDeclaredDependencies(script, class)
 			moduleDependencies = parseDeclaredModuleDependencies(script, class)
-			metadata, _ = pluginParse(script, nameUuid(identity))
+			metadata = pluginParse(script, nameUuid(identity))
 		}
 		classes := metadata.Classes
 		if len(classes) == 0 {

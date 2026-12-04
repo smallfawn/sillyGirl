@@ -1,6 +1,6 @@
 # 插件编写指南
 
-[返回项目导航](../README.md) · [界面截图](screenshots.md) · [API 与存储](api-storage.md) · [适配器](adapters.md)
+[返回项目导航](../README.md) · [API 与存储](api-storage.md) · [适配器](adapters.md)
 
 SillyGirl 的插件系统基于外部脚本运行时。插件使用 JavaScript/NodeJS（`.js`）或 Python（`.py`），按发布者放在 `/data/plugins/<发布者>/`，通过顶部注释声明元数据，由框架自动加载、匹配，并通过 gRPC 与 Go 主程序通信。
 
@@ -8,6 +8,7 @@ SillyGirl 的插件系统基于外部脚本运行时。插件使用 JavaScript/N
 
 ## 目录
 
+- [运行时版本](#运行时版本)
 - [插件结构](#插件结构)
 - [Python 插件](#python-插件)
 - [注释元数据](#注释元数据)
@@ -26,6 +27,13 @@ SillyGirl 的插件系统基于外部脚本运行时。插件使用 JavaScript/N
 - [定时任务](#定时任务)
 - [完整示例](#完整示例)
 - [调试技巧](#调试技巧)
+
+## 运行时版本
+
+Docker 镜像内置 Node.js 22 和 Python 3.12，用于执行插件。前端构建使用 Node.js 24，与插件运行时分开。
+
+- 本地运行 Node.js 插件时，程序从 `PATH` 查找 `node`，也可以设置 `SILLYGIRL_NODE` 指定可执行文件。Docker 内置的 `pnpm 11.16.0` 需要 Node.js 22.13 或更高版本。
+- 本地运行 Python 插件时，程序接受 Python 3.12 及以上版本，需要安装 pipx。可设置 `SILLYGIRL_PYTHON_BIN` 选择解释器；切换版本时，确认 pipx 环境与插件所用的解释器匹配，不要复用为旧版本安装的二进制依赖。
 
 ## 插件结构
 
@@ -48,8 +56,7 @@ SillyGirl 的插件系统基于外部脚本运行时。插件使用 JavaScript/N
 
 插件市场安装路径为 `/data/plugins/<GitHub Owner>/<插件文件>`，本地创建的插件写入 `/data/plugins/local/`。普通插件和 `[module: true]` 模块插件（包括 `sharedTools.js` 一类公共代码）都放在发布者目录；同作者插件用 `[depe: ["./sharedTools.js"]]` 声明模块依赖。不同作者可以使用相同文件名，插件身份按 `发布者/文件名` 区分；模块解析不跨作者目录，也不接受 `../`。
 
-NodeJS 包依赖仍由所有插件共享 `/data/plugins/package.json` 和 `/data/plugins/node_modules`；Python 包依赖共享 `/data/plugins/python_packages`。旧版根目录 `.js`/`.py` 文件继续兼容加载，新安装和新建插件使用发布者目录。
-Python 插件使用 Python 3.12。Docker 镜像已内置 Python 3.12、pipx、`grpcio==1.83.0` 和 `protobuf==7.35.1`；本地运行时需要自行安装 Python 3.12 和 pipx。
+NodeJS 包依赖由所有插件共享 `/data/plugins/package.json` 和 `/data/plugins/node_modules`；Python 包依赖共享 `/data/plugins/python_packages`。插件根目录的 `.js` 和 `.py` 文件不加载。
 
 目录和身份约束：
 
@@ -57,14 +64,12 @@ Python 插件使用 Python 3.12。Docker 镜像已内置 Python 3.12、pipx、`g
 - 发布者名称会转成安全的小写目录名；空作者归入 `local`。Windows 保留名会追加 `-publisher`。
 - 同一发布者下同 stem 的 `.js` 和 `.py` 不能并存，例如 `demo.js` 与 `demo.py` 会因插件身份相同而被拒绝。
 - 编辑、保存、安装和目录 watcher 都会校验真实路径；通过符号链接跳出 `/data/plugins` 的脚本不会加载或写入。
-- Cron 脚本命令使用 `node <发布者>/<文件>.js` 或 `python <发布者>/<文件>.py`。旧的裸文件名仅在全局唯一时兼容解析，重名时必须写发布者路径。
+- Cron 脚本命令使用 `node <发布者>/<文件>.js` 或 `python <发布者>/<文件>.py`，不使用裸文件名或插件标题。
 
 ```js
-/**
- * @title HelloWorld
- * @rule raw ^你好$
- * @status true
- */
+// [title: HelloWorld]
+// [rule: raw ^你好$]
+// [status: true]
 
 s.reply("Hello World!");
 ```
@@ -72,10 +77,8 @@ s.reply("Hello World!");
 Python 最小插件：
 
 ```python
-"""
-* @title PythonHello
-* @rule raw ^py你好$
-"""
+# [title: PythonHello]
+# [rule: raw ^py你好$]
 
 import asyncio
 from sillygirl import sender as s
@@ -92,16 +95,16 @@ asyncio.run(main())
 
 Python 插件和 NodeJS 插件共用同一套元数据、规则匹配、配置表单、定时任务和插件市场逻辑。差别主要在运行时和 SDK 调用方式。
 
-插件市场支持直接新增本地非公开插件：点击插件市场工具栏“新增插件”会打开源码编辑器，保存时必须包含新式 `[title: xxx]`、`[name: 文件名]`、`[desc: xxx]`、`[version: vx.y.z]`，并至少包含 `[rule: xxx]` 或 `[cron: xxx]`/`[on_start: true]`/`[web: true]`/`[module: true]` 之一；系统会强制写入/修正为 `[public: false]`。已安装插件卡片图标也可打开同款源码编辑器，支持格式化、保存和删除。源码 `[name]` 必须与实际文件名一致，保存时不会再用元数据悄悄改分类。旧式 `@title` 注释仍兼容。
+插件市场支持直接新增本地非公开插件：点击插件市场工具栏“新增插件”会打开源码编辑器，保存时必须包含 `[title: xxx]`、`[name: 文件名]`、`[desc: xxx]`、`[version: vx.y.z]`，并至少包含 `[rule: xxx]` 或 `[cron: xxx]`/`[on_start: true]`/`[web: true]`/`[module: true]` 之一；系统会写入 `[public: false]`。已安装插件卡片图标也可打开同款源码编辑器，支持格式化、保存和删除。源码 `[name]` 必须与实际文件名一致。
 
 ### 运行环境
 
 | 项目 | 说明 |
 |------|------|
-| Python 版本 | 固定使用 Python 3.12。Docker 镜像已内置；本地 `go run` 时需要机器上能执行 `python3.12`，或配置 `SILLYGIRL_PYTHON_BIN` |
-| SDK 路径 | 程序会把 `sillygirl.py`、`srpc_pb2.py`、`srpc_pb2_grpc.py` 加入 `PYTHONPATH`，插件直接 `from sillygirl import ...` |
-| gRPC 依赖 | 运行时自动准备 `grpcio==1.83.0`、`protobuf==7.35.1` |
-| 第三方依赖 | 通过新式 `[depe: ["包名"]]` 声明；安装、卸载和查看在 Admin 面板「依赖管理」里选择 Python；旧式 `@depe` 仍兼容 |
+| Python 版本 | Docker 镜像内置 Python 3.12；本地支持 Python 3.12 及以上，可通过 `SILLYGIRL_PYTHON_BIN` 指定 |
+| SDK 路径 | 程序会把包含 `sillygirl.py`、`sillygirl_form.py` 和 gRPC 生成模块的运行时目录加入 `PYTHONPATH`，插件直接 `from sillygirl import ...` |
+| gRPC 依赖 | `grpcio==1.83.0`、`protobuf==7.35.1` 由运行时自动准备，Docker 镜像已内置 |
+| 第三方依赖 | 通过 `[depe: ["包名"]]` 声明；安装、卸载和查看在 Admin 面板「依赖管理」里选择 Python |
 | 依赖管理 | Python 依赖由 pipx 管理，统一安装到 `/data/plugins/python_packages`，所有 Python 插件共享 |
 | 文件结构 | 插件市场安装到 `/data/plugins/<发布者>/<插件名>.py`；本地创建安装到 `/data/plugins/local/<插件名>.py` |
 
@@ -220,18 +223,20 @@ await db.delete("count")
 
 ### 配置表单
 
-Python 插件支持和 NodeJS 一样的声明式配置。配置对象建议在文件顶层创建，这样插件安装后触发一次规则或设置 `@on_start true` 时，后台「插件配置」就能注册到表单。
+Python 插件支持和 NodeJS 一样的声明式配置。配置对象在文件顶层创建；安装后触发一次规则或设置 `[on_start: true]`，即可注册表单。
 
 ```python
 from sillygirl import sender as s, plugin
 
 config = plugin.Form({
+    "mode": plugin.Form.select({"manual": "手动", "auto": "自动"}),
     "apiBase": plugin.Form.string()
         .title("接口地址")
         .default("http://127.0.0.1:8081"),
     "token": plugin.Form.string()
         .title("Token")
         .format("password")
+        .visible(["===", ["field", "mode"], ["literal", "manual"]])
         .default(""),
     "feature_enabled": plugin.Form.boolean()
         .title("启用此功能")
@@ -241,21 +246,19 @@ config = plugin.Form({
 
 async def main():
     values = await config.get()
-    if not values.get("token"):
+    if values.get("mode") == "manual" and not values.get("token"):
         await s.reply("请先到后台插件配置填写 Token")
         return
 ```
 
 ### 依赖声明
 
-第三方 Python 包写在新式 `[depe: ...]`，值是 JSON 数组：
+第三方 Python 包写在 `[depe: ...]`，值是 JSON 字符串数组：
 
 ```python
-"""
 # [title: HTTP 示例]
 # [rule: raw ^请求测试$]
 # [depe: ["requests"]]
-"""
 ```
 
 支持版本约束：
@@ -268,15 +271,13 @@ async def main():
 
 - `os`、`sys`、`json`、`asyncio`、`time`、`pathlib` 等标准库不要写进 `[depe: ...]`。
 - Python 依赖是共享安装，卸载依赖前确认没有其他插件还在使用。
-- 插件仓库的索引 `dependencies` 字段由插件注释里的新式 `[depe: ...]` 生成；没有索引时，SillyGirl 会保底读取脚本注释，也兼容旧式 `@depe ...`。
+- 插件仓库索引的 `dependencies` 字段由 `[depe: ...]` 生成；没有索引时，SillyGirl 读取脚本注释。
 
 ### Python 定时任务
 
 ```python
-"""
-* @title Python定时提醒
-* @cron 0 9 * * *
-"""
+# [title: Python定时提醒]
+# [cron: 0 9 * * *]
 
 import asyncio
 from sillygirl import sender as s
@@ -289,17 +290,15 @@ async def main():
 asyncio.run(main())
 ```
 
-`@cron` 只写表达式，不要在后面追加平台。Admin 面板里手动创建 `python 插件名.py` 定时任务时，也会把表达式写回脚本注释。
+`[cron: ...]` 只写表达式，不追加平台。在 Admin 面板为 `python <发布者>/<插件名>.py` 创建定时任务时，表达式也会写回脚本注释。
 
 ### Python Web 常驻脚本
 
-`@web true` 会让脚本作为常驻进程启动，端口和路由由脚本自己监听。下面示例只用标准库，不需要额外依赖：
+`[web: true]` 会让脚本作为常驻进程启动，端口和路由由脚本自己监听。下面示例只用标准库，不需要额外依赖：
 
 ```python
-"""
-* @title PythonWeb示例
-* @web true
-"""
+# [title: PythonWeb示例]
+# [web: true]
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -339,15 +338,13 @@ items = await dd.getEnvs({"keyword": "JD_COOKIE"})
 
 所有客户端方法仍然需要 `await`。
 
-插件文件可以包含多个 `@rule`，每条规则独立匹配：
+插件文件可以包含多行 `[rule: ...]`，每条规则独立匹配：
 
 ```js
-/**
- * @title 多功能助手
- * @rule raw ^你好$
- * @rule raw ^再见$
- * @rule 天气 [城市]
- */
+// [title: 多功能助手]
+// [rule: raw ^你好$]
+// [rule: raw ^再见$]
+// [rule: 天气 [城市]]
 
 const content = s.getMsg();
 if (content === "你好") {
@@ -368,101 +365,73 @@ if (content === "你好") {
 | `rule` | string | 否 | 消息匹配规则，支持多行。详见[规则匹配语法](#规则匹配语法) |
 | `priority` | number | 否 | 匹配优先级，数字越大越优先，默认 0 |
 | `status` | boolean | 否 | 插件运行状态，`false` 时消息、Cron 和启动入口均不执行；默认 `true` |
-| `cron` | string | 否 | 脚本定时任务表达式，例如 `@cron 0 * * * *`；只支持直接写 Cron 表达式 |
+| `cron` | string | 否 | 脚本定时任务表达式，例如 `[cron: 0 * * * *]` |
 | `on_start` | boolean | 否 | `true` 时随系统启动执行一次，常用于初始化服务 |
 | `web` | boolean | 否 | `true` 时作为 Web 常驻脚本启动；端口和路由由脚本内 Express 自己处理 |
 | `module` | boolean | 否 | `true` 时表示为模块插件，不响应消息规则 |
-| `carry` | boolean | 否 | 写 `@carry` 或 `@carry true` 时可作为 Admin 面板「搬运」里的处理脚本；`@carry false` 表示关闭 |
+| `carry` | boolean | 否 | `[carry: true]` 允许用作 Admin 面板「搬运」里的处理脚本 |
 | `version` | string | 否 | 版本号，如 `v1.0.1` |
 | `author` | string | 否 | 作者名 |
 | `desc` | string | 否 | 插件描述 |
-| `depe` | JSON array | 否 | 插件依赖声明。包名由 pnpm/pipx 安装；`./xxx.js` 或 `./xxx.py` 表示插件市场里的依赖模块；旧式 `@depe` 兼容 |
+| `depe` | JSON array | 否 | 插件依赖的字符串数组。包名由 pnpm/pipx 安装；`./xxx.js` 或 `./xxx.py` 表示同发布者的依赖模块 |
 | `icon` | string | 否 | 插件图标 URL，未填写时使用默认苹果图标 |
 | `public` | boolean | 否 | `true` 时允许发布到插件市场 |
 | `admin` | boolean | 否 | `true` 时仅管理员可触发 |
 
 
-### 新式方括号注释
+### 方括号注释
 
-新式注释使用 `[key: value]` 元数据。NodeJS 用 `// [title: ...]`，Python 用 `# [title: ...]`；`//[title: ...]` / `#[title: ...]` 不带空格也能解析。
+元数据统一写为 `[key: value]`。NodeJS 用 `//`，Python 用 `#`；注释放在文件开头，不放进块注释或字符串中。
 
-NodeJS 新式写法：
+NodeJS 写法：
 
 ```js
-// [title: 新式插件]
+// [title: NodeJS 示例插件]
 // [name: newPlugin]
-// [desc: 新式说明]
-// [rule: ^新式命令$]
+// [desc: NodeJS 命令示例]
+// [rule: ^示例命令$]
 // [version: v1.0.0]
 // [author: admin]
 // [class: 工具]
 // [depe: ["axios"]]
 ```
 
-Python 新式写法：
+Python 写法：
 
 ```python
-# [title: 新式Python插件]
+# [title: Python 示例插件]
 # [name: newPythonPlugin]
-# [desc: 新式说明]
-# [rule: ^新式命令$]
+# [desc: Python 命令示例]
+# [rule: ^示例命令$]
 # [cron: 12 8 * * *]
 # [version: v1.0.0]
 # [depe: ["requests"]]
 ```
 
-兼容字段包括：`title`、`name`、`desc`、`status`、`rule`、`cron`、`admin`、`priority`、`version`、`author`、`class`、`public`、`icon`、`module`、`carry`、`on_start`、`web`、`depe` 等。新插件建议使用 `[title: ...]` / `[rule: ...]` / `[depe: ...]` 形式。
-
-### 旧式 `@` 注释兼容
-
-旧式 `@title ...` / `@rule ...` / `@depe ...` 仍兼容读取，但新插件不再推荐使用。
-
-```js
-/**
- * @title 旧式插件
- * @desc 旧式说明
- * @rule ^旧式命令$
- * @depe ["axios"]
- */
-```
-
-```python
-r"""
-@title 旧式Python插件
-@desc 旧式说明
-@rule raw ^旧式命令$
-@depe ["requests"]
-"""
-```
-
-`[param: {...}]` 已废弃且不再解析；插件配置必须使用 `Form`：NodeJS 顶层 `new plugin.Form({...})`，Python 顶层 `plugin.Form({...})`。
+插件配置通过 `Form` 声明：NodeJS 在顶层调用 `new plugin.Form({...})`，Python 调用 `plugin.Form({...})`。
 
 ### 元数据示例
 
 ```js
-/**
- * @title 每日早报
- * @rule raw ^早报$
- * @priority 10
- * @version v1.2.1
- * @author cdle
- * @desc 每天早上9点推送新闻早报
- * @depe ["axios"]
- * @icon https://example.com/icon.png
- * @public true
- */
+// [title: 每日早报]
+// [rule: raw ^早报$]
+// [priority: 10]
+// [version: v1.2.1]
+// [author: cdle]
+// [desc: 每天早上 9 点推送新闻早报]
+// [depe: ["axios"]]
+// [icon: https://example.com/icon.png]
+// [public: true]
 ```
 
 ### Web 服务脚本
 
-`[web: true]` / 旧式 `@web true` 只支持 `true` 或 `false`。写 `[web: true]` 后，SillyGirl 会在启动或脚本重载时把该脚本作为常驻脚本进程运行；HTTP 端口、路由前缀和监听逻辑全部由脚本自己决定。NodeJS 插件可以使用内置 `http` 模块或通过 `[depe: ...]` 自行声明 Web 框架；Python 插件可以使用 Python HTTP 框架或标准库自行监听。旧式 `@web` / `@depe` 仍兼容。
+`[web: true]` 让脚本在启动或重载时作为常驻进程运行；HTTP 端口、路由前缀和监听逻辑由脚本负责。NodeJS 和 Python 插件可使用标准库，也可通过 `[depe: ...]` 声明 Web 框架。
 
 ```js
-/**
- * @title Web 示例
- * @web true
- * @class 工具
- */
+// [title: Web 示例]
+// [web: true]
+// [class: 工具]
 
 const http = require("http");
 
@@ -484,10 +453,8 @@ http
 Admin 面板「搬运」只负责按平台、群号和工作机器人匹配消息，然后把消息交给选中的处理脚本。脚本里自己决定是否过滤、回复或转发。
 
 ```js
-/**
- * @title 搬运处理示例
- * @carry
- */
+// [title: 搬运处理示例]
+// [carry: true]
 
 const { sender: s } = require("sillygirl");
 
@@ -499,20 +466,18 @@ if (content.includes("关键词")) {
 
 ## 脚本定时任务
 
-脚本头部写了 `@cron` 后，会直接显示在 Admin 面板「定时任务」列表，并由框架自动注册定时执行。
+脚本声明 `[cron: ...]` 后，会显示在 Admin 面板「定时任务」列表，由框架注册并定时执行。
 
 ```js
-/**
- * @title 每小时执行
- * @cron 0 * * * *
- */
+// [title: 每小时执行]
+// [cron: 0 * * * *]
 
 const { sender: s } = require("sillygirl");
 
 console.log("当前触发平台：" + s.getPlatform());
 ```
 
-如果在 Admin 面板「定时任务」里选择 `node 插件名.js` 或 `python 插件名.py` 创建任务，系统会自动把 Cron 表达式写回该脚本头部注释，避免生成重复的独立任务。
+如果在 Admin 面板「定时任务」里选择 `node 发布者/插件名.js` 或 `python 发布者/插件名.py` 创建任务，系统会把 Cron 表达式写回脚本头部，避免生成重复的独立任务。
 
 ## 全局对象与 API
 
@@ -605,16 +570,14 @@ bucket.count();        // 获取键数量（number）
 
 SillyGirl 支持声明式插件配置。Node 插件使用顶层 `new plugin.Form({...})` 注册并读取配置。`plugin.Form.string()` / `plugin.Form.boolean()` / `plugin.Form.select()` 等 helper 会生成配置表单结构；后台会在「插件设置」弹窗展示已注册的配置表单。
 
-插件总开关读取顶部 `status` 注释元数据：新式写法为 `// [status: true]`，旧式 `@status true` 也兼容。SillyGirl 核心会在消息、`@cron` 和 `@on_start` 三类入口执行前统一检查；值为 `false` 时跳过插件执行，未声明时默认启用。
+插件总开关读取 `[status: ...]`。消息、定时和启动入口执行前均检查该值；`false` 时跳过插件执行，未声明时默认启用。
 
-定时任务页面中插件 `@cron` 行的“启用”开关使用独立的持久化任务状态，不修改脚本顶部的 `status` 注释。插件卡片的开启/关闭只修改 `status`；`status=false` 仍作为插件总开关阻止消息、Cron 和启动入口执行，而 Cron 行的开关只控制对应定时任务是否注册和执行。
+定时任务页面的“启用”开关只控制该任务是否注册和执行，不修改插件总开关 `[status: ...]`。
 
 ```js
-/**
- * @title 配置示例
- * @rule raw ^配置测试$
- * @status true
- */
+// [title: 配置示例]
+// [rule: raw ^配置测试$]
+// [status: true]
 
 const { sender: s, plugin } = require("sillygirl");
 
@@ -669,9 +632,29 @@ if (!Object.keys(ConfigDB.userConfig).length) {
 | `options(values)` | 可选值 |
 | `format(value)` | 字段格式，例如 `password`、`textarea` |
 | `widget(value)` | UI 组件提示，例如 `radio`、`password`、`textarea` |
+| `visible(form => condition)` | Node 插件配置字段的显示条件 |
 | `min(value)` / `max(value)` | 数字范围 |
 | `required().err(message)` | 必填校验及错误信息 |
 | `match(regex).err(message)` | 正则校验及错误信息 |
+
+在管理后台的「插件设置」中，可以用当前表单的值控制字段是否显示：
+
+```js
+const { plugin } = require("sillygirl");
+
+new plugin.Form({
+  account_mode: plugin.Form.select({ manual: "手动", mixed: "混合" }),
+  allow_override: plugin.Form.boolean().default(false),
+  openid: plugin.Form.string().visible(form =>
+    form.account_mode === "manual" ||
+    (form.account_mode === "mixed" && form.allow_override === true)
+  )
+});
+```
+
+条件必须是只有一个参数的箭头表达式。支持读取顶层字段（`form.name` 或 `form["field-name"]`）、字符串、数字、布尔值、`null`，以及 `===`、`!==`、`<`、`<=`、`>`、`>=`、`&&`、`||`、`!` 和括号。条件会在表单值变化时重新判断；隐藏不会清除字段值，也不是权限控制。
+
+后台只解释注册时生成的规则数据，不执行回调本身；函数调用、全局变量和闭包变量不受支持。Python 使用等价的规则列表，例如 `.visible(["===", ["field", "mode"], ["literal", "manual"]])`。
 
 `new plugin.Form(fields)` 返回的配置实例属性和方法：
 
@@ -684,7 +667,7 @@ ConfigDB.set(obj)     // 保存指定配置对象
 ```
 
 注意：配置 schema 会在插件顶层执行到 `new plugin.Form({...})` 时注册。新插件首次安装后，
-如果后台「插件配置」里还看不到它，先触发一次插件规则或把插件声明为 `@on_start true`。
+如果后台「插件配置」里还看不到它，先触发一次插件规则或把插件声明为 `[on_start: true]`。
 
 Python 插件不用 `new`，也可以直接使用 `plugin.Form.string()` 这一套 helper：
 
@@ -1111,7 +1094,7 @@ const { id, error } = task.add("0 9 * * *", () => {
 task.remove(id);
 ```
 
-> 注意：脚本头部写了 `@cron` 会自动同步到管理后台“定时任务”。
+> 脚本头部的 `[cron: ...]` 会同步到管理后台“定时任务”。
 
 ### 其他全局函数
 
@@ -1130,37 +1113,31 @@ time.Parse(str, layout, locale)  // 解析时间字符串
 
 ## 规则匹配语法
 
-规则（`@rule`）支持多种语法，框架会自动转换为正则表达式进行匹配。
+`[rule: ...]` 支持多种语法，框架会将规则转换为正则表达式进行匹配。
 
 ### 基础规则
 
 ```js
-/**
- * @rule raw ^你好$      // 原始正则，完全匹配"你好"
- * @rule raw ^/help$     // 原始正则，匹配 "/help"
- * @rule 你好            // 自动转换为 ^你好$，完全匹配
- * @rule ^天气           // 以"天气"开头
- * @rule 帮助$           // 以"帮助"结尾
- */
+// [rule: raw ^你好$]  // 原始正则，完全匹配“你好”
+// [rule: raw ^/help$] // 原始正则，匹配“/help”
+// [rule: 你好]        // 自动转换为 ^你好$
+// [rule: ^天气]       // 以“天气”开头
+// [rule: 帮助$]       // 以“帮助”结尾
 ```
 
 ### 参数捕获
 
 ```js
-/**
- * @rule 天气 [城市]              // 匹配"天气 北京"，捕获"北京"
- * @rule [操作:登录,注册,退出]     // 匹配"登录"、"注册"或"退出"
- * @rule 查询 ?                   // ? 匹配任意非空白字符
- * @rule 搜索 *                   // * 匹配任意内容（包括空白）
- */
+// [rule: 天气 [城市]]           // 匹配“天气 北京”，捕获“北京”
+// [rule: [操作:登录,注册,退出]]  // 匹配“登录”“注册”或“退出”
+// [rule: 查询 ?]                // ? 匹配任意非空白字符
+// [rule: 搜索 *]                // * 匹配任意内容（包括空白）
 ```
 
 ### 可选参数
 
 ```js
-/**
- * @rule 天气 [城市?]             // ? 表示可选，匹配"天气"或"天气 北京"
- */
+// [rule: 天气 [城市?]]  // ? 表示可选，匹配“天气”或“天气 北京”
 ```
 
 ### 优先级与冲突
@@ -1174,11 +1151,9 @@ time.Parse(str, layout, locale)  // 解析时间字符串
 使用 `s.resume()` 可以让当前插件执行完毕后继续匹配后续规则：
 
 ```js
-/**
- * @title 日志中间件
- * @rule *
- * @priority 999
- */
+// [title: 日志中间件]
+// [rule: *]
+// [priority: 999]
 
 console.log("收到消息:", s.getMsg());
 s.resume();  // 继续让其他插件处理
@@ -1191,10 +1166,8 @@ s.resume();  // 继续让其他插件处理
 ### 基础用法
 
 ```js
-/**
- * @title 注册流程
- * @rule raw ^注册$
- */
+// [title: 注册流程]
+// [rule: raw ^注册$]
 
 s.reply("请输入你的用户名：");
 const result = s.listen({
@@ -1235,10 +1208,8 @@ s.listen({
 添加 `"persistent"` 参数可创建长期有效的监听器：
 
 ```js
-/**
- * @title 关键词监控
- * @rule raw ^启动监控$
- */
+// [title: 关键词监控]
+// [rule: raw ^启动监控$]
 
 s.listen({
   rules: ["raw ^(.+)$"],
@@ -1255,10 +1226,8 @@ s.reply("监控已启动");
 ### HoldOn 与 GoAgain
 
 ```js
-/**
- * @title 循环输入
- * @rule raw ^开始$
- */
+// [title: 循环输入]
+// [rule: raw ^开始$]
 
 function ask() {
   s.reply("请输入内容（输入'结束'停止）：");
@@ -1280,13 +1249,11 @@ ask();
 
 ## 定时任务
 
-定时任务可以在脚本头部声明 `@cron`，也可以在管理后台的“定时任务”中创建。
+定时任务可以在脚本头部声明 `[cron: ...]`，也可以在管理后台的“定时任务”中创建。
 
 ```js
-/**
- * @title 每日提醒
- * @cron 0 9 * * *
- */
+// [title: 每日提醒]
+// [cron: 0 9 * * *]
 
 s.reply("该起床啦！今天是 " + time.Now().Format("2006-01-02"));
 ```
@@ -1321,13 +1288,11 @@ Cron 表达式格式（5字段或6字段）：
 ### 示例 1：记忆名字
 
 ```js
-/**
- * @title 记忆名字
- * @rule raw ^我是谁$
- * @rule 我是[姓名]
- * @version v1.0.1
- * @author cdle
- */
+// [title: 记忆名字]
+// [rule: raw ^我是谁$]
+// [rule: 我是[姓名]]
+// [version: v1.0.1]
+// [author: cdle]
 
 const user = Bucket("user_names");
 const name = s.param("姓名");
@@ -1348,11 +1313,9 @@ if (!name) {
 ### 示例 2：倒计时提醒
 
 ```js
-/**
- * @title 倒计时
- * @rule 倒计时 [分钟:1,2,3,5,10] 分钟
- * @version v1.0.1
- */
+// [title: 倒计时]
+// [rule: 倒计时 [分钟:1,2,3,5,10] 分钟]
+// [version: v1.0.1]
 
 const minutes = parseInt(s.param(1));
 s.reply(`好的，${minutes}分钟后提醒你。`);
@@ -1425,9 +1388,9 @@ const utils = require("./utils.js");
 
 插件卡片执行“安装/升级”前会在同一个确认框列出当前插件的包依赖和模块依赖。确认后，后端按以下顺序处理：递归解析模块、为每个待安装脚本安装其 pnpm/pipx 包依赖、写入并加载模块，最后写入并加载目标插件。任一步失败都会停止后续安装，不会先加载缺少运行依赖的脚本。
 
-### 旧目录迁移
+### 旧插件升级
 
-旧版 `/data/plugins/demo.js` 和 `/data/plugins/demo.py` 仍可直接运行，不要求启动时搬迁。需要改成作者目录时，停用对应插件后把文件移动到 `/data/plugins/<发布者>/`，再重启或等待 watcher 重新加载；`package.json`、`pnpm-lock.yaml`、`node_modules` 和 `python_packages` 保持在 `/data/plugins` 顶层。不要把 `sharedTools.js` 放到顶层作为跨作者模块，模块应与引用它的插件位于同一个作者目录。迁移后重新保存相关 Cron 任务，使命令持久化为带发布者的路径。
-
-
-迁移旧插件时不要依赖外部兼容脚本；插件应单文件运行，只从 `sillygirl` 导入 `sender`、`Sender`、`Bucket`、`plugin`、`user`、`container`、`utils` 等现有能力。
+- 用 [离线迁移工具](api-storage.md#从旧版升级) 将根目录脚本迁入 `plugins/local/`，不要直接搬文件，否则插件 ID 会改变并丢失旧记录的关联。包清单、锁文件和依赖目录保留在 `plugins/` 顶层。
+- 将旧 `@title`、`@rule`、`@cron` 等注释改成独立的 `[key: value]` 注释；将 `[depe: ...]` 的值改成 JSON 字符串数组。
+- 将旧的 `visibleWhen(...)` 改成 `.visible(form => ...)`（NodeJS）或 `.visible([...])`（Python）。启动新版后运行一次插件以重新注册表单。
+- 脚本任务使用 `node 发布者/脚本.js` 或 `python 发布者/脚本.py`。迁移工具遇到重名、仅按标题引用或找不到脚本时，需先调整对应任务。

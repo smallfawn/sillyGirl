@@ -623,24 +623,7 @@ func isAdminPasswordHash(value string) bool {
 
 func verifyAdminPassword(raw string) bool {
 	stored := strings.TrimSpace(getAdminPassword())
-	if stored == "" {
-		return false
-	}
-	if isAdminPasswordHash(stored) {
-		return bcrypt.CompareHashAndPassword([]byte(stored), []byte(raw)) == nil
-	}
-	legacyMatch := false
-	if decrypted, err := DecryptByAes(stored); err == nil {
-		legacyMatch = string(decrypted) == raw
-	}
-	if raw == stored || legacyMatch {
-		if hashed, err := hashAdminPassword(raw); err == nil {
-			sillyGirl.Set("password", hashed)
-			setAdminPassword(hashed)
-		}
-		return true
-	}
-	return false
+	return bcrypt.CompareHashAndPassword([]byte(stored), []byte(raw)) == nil
 }
 
 func loginAttemptKeys(ctx *gin.Context, account string) []string {

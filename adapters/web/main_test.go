@@ -34,12 +34,12 @@ func TestWebChatRequestPOST(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/web-chat/messages", strings.NewReader(`{"rid":" admin-test_123 ","ctt":" listen "}`))
 	ctx.Request.Header.Set("Content-Type", "application/json")
-	rid, content, legacy, err := webChatRequest(ctx)
+	rid, content, err := webChatRequest(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rid != "admin-test_123" || content != "listen" || legacy {
-		t.Fatalf("unexpected request: rid=%q content=%q legacy=%v", rid, content, legacy)
+	if rid != "admin-test_123" || content != "listen" {
+		t.Fatalf("unexpected request: rid=%q content=%q", rid, content)
 	}
 }
 
@@ -47,8 +47,16 @@ func TestWebChatRequestRejectsEmptyPOST(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/web-chat/messages", strings.NewReader(`{"rid":"admin-test_123","ctt":"  "}`))
-	if _, _, _, err := webChatRequest(ctx); err == nil {
+	if _, _, err := webChatRequest(ctx); err == nil {
 		t.Fatal("empty POST message should be rejected")
+	}
+}
+
+func TestWebChatGETCannotSend(t *testing.T) {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/web-chat/messages?rid=admin-test_123&ctt=listen", nil)
+	if _, _, err := webChatRequest(ctx); err == nil {
+		t.Fatal("GET with message content should be rejected")
 	}
 }
 

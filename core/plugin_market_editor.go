@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -24,11 +23,7 @@ type marketPluginStatusRequest struct {
 	Status *bool `json:"status"`
 }
 
-var (
-	pluginPublicMetaPattern       = regexp.MustCompile(`(?im)^([ \t]*(?:\*[ \t]*)?@public[ \t]+)(true|false|1|yes|on)[ \t]*$`)
-	pluginLegacyPublicMetaPattern = regexp.MustCompile(`(?im)^([ \t]*(?://|#+)[ \t]*\[[ \t]*public[ \t]*:[ \t]*)(true|false|1|yes|on)([ \t]*\][^\r\n]*)$`)
-	pluginLegacyMetaLinePattern   = regexp.MustCompile(`^[ \t]*(?://|#+)[ \t]*\[[ \t]*[\d\w+-]+[ \t]*:`)
-)
+var ()
 
 func initMarketPluginEditor() {
 	GinApi(GET, "/api/admin/local-plugins/:id", RequireAuth, getMarketPluginScript)
@@ -349,11 +344,12 @@ func validatePluginContent(content string, forcePrivate bool) (string, error) {
 	if len(missing) > 0 {
 		return "", fmt.Errorf("插件注释缺少必须字段：%s", strings.Join(missing, "、"))
 	}
-	if _, err := normalizePluginMetaFileName(meta["name"], normalizeMarketPluginScriptType("", "", content)); err != nil {
+	class := normalizeMarketPluginScriptType("", "", content)
+	if _, err := normalizePluginMetaFileName(meta["name"], class); err != nil {
 		return "", err
 	}
 	if forcePrivate {
-		content = forceLocalPluginPrivate(content)
+		content = forceLocalPluginPrivate(content, class)
 	}
 	return content, nil
 }
@@ -412,55 +408,8 @@ func validateLocalPluginRequestName(requestName, content, class string) error {
 	return nil
 }
 
-func forceLocalPluginPrivate(content string) string {
-	if pluginPublicMetaPattern.MatchString(content) {
-		return pluginPublicMetaPattern.ReplaceAllString(content, "${1}false")
-	}
-	if pluginLegacyPublicMetaPattern.MatchString(content) {
-		return pluginLegacyPublicMetaPattern.ReplaceAllString(content, "${1}false${3}")
-	}
-	lines := strings.Split(content, "\n")
-	lastLegacyMetaLine := -1
-	legacyPrefix := ""
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "" && lastLegacyMetaLine < 0 {
-			continue
-		}
-		if pluginLegacyMetaLinePattern.MatchString(line) {
-			lastLegacyMetaLine = i
-			if strings.Contains(strings.TrimSpace(line), "//") && strings.HasPrefix(strings.TrimSpace(line), "//") {
-				legacyPrefix = "//"
-			} else {
-				legacyPrefix = "#"
-			}
-			continue
-		}
-		if lastLegacyMetaLine >= 0 {
-			break
-		}
-		break
-	}
-	if lastLegacyMetaLine >= 0 {
-		insert := legacyPrefix + "[public: false]"
-		lines = append(lines[:lastLegacyMetaLine+1], append([]string{insert}, lines[lastLegacyMetaLine+1:]...)...)
-		return strings.Join(lines, "\n")
-	}
-	seenPythonDocStart := false
-	for i, line := range lines {
-		if strings.Contains(line, `"""`) {
-			if !seenPythonDocStart {
-				seenPythonDocStart = true
-				continue
-			}
-			lines = append(lines[:i], append([]string{"@public false"}, lines[i:]...)...)
-			return strings.Join(lines, "\n")
-		}
-		if strings.Contains(line, "*/") {
-			lines = append(lines[:i], append([]string{" * @public false"}, lines[i:]...)...)
-			return strings.Join(lines, "\n")
-		}
-	}
-	return "/*\n * @public false\n */\n" + content
+func forceLocalPluginPrivate(content string, class string) string {
+	return upsertPluginAnnotation(content, "public", "false", class)
 }
 
 func normalizeMarketPluginScriptType(value, name, content string) string {

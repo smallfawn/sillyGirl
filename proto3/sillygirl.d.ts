@@ -97,6 +97,7 @@ interface SillyGirlSchemaNode {
     min(value: number): SillyGirlSchemaNode;
     max(value: number): SillyGirlSchemaNode;
     widget(value: string): SillyGirlSchemaNode;
+    visible(condition: (form: Readonly<Record<string, any>>) => boolean): SillyGirlSchemaNode;
     toJSON(): Record<string, any>;
 }
 declare class SchemaNode implements SillyGirlSchemaNode {
@@ -121,6 +122,7 @@ declare class SchemaNode implements SillyGirlSchemaNode {
     min(value: number): this;
     max(value: number): this;
     widget(value: string): this;
+    visible(condition: (form: Readonly<Record<string, any>>) => boolean): this;
     toJSON(): Record<string, any>;
 }
 declare const formHelpers: {

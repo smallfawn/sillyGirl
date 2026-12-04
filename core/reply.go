@@ -231,7 +231,7 @@ var REPLY = MakeBucket("reply")
 func parseReply2(str string) string {
 	return replyTemplatePattern.ReplaceAllStringFunc(str, func(match string) string {
 		expr := strings.TrimSpace(match[2 : len(match)-1])
-		if value, ok := parseReplyBucketExpression(expr, nil); ok {
+		if value, ok := parseReplyBucketExpression(expr); ok {
 			return value
 		}
 		return match
@@ -239,24 +239,7 @@ func parseReply2(str string) string {
 }
 
 // rule 专用
-func parseReply3(str string, f func(string, string)) string {
-	ks := map[string]bool{}
-	return replyTemplatePattern.ReplaceAllStringFunc(str, func(match string) string {
-		expr := strings.TrimSpace(match[2 : len(match)-1])
-		if value, ok := parseReplyBucketExpression(expr, func(bucket, key string) {
-			id := bucket + "." + key
-			if !ks[id] {
-				ks[id] = true
-				f(bucket, key)
-			}
-		}); ok {
-			return value
-		}
-		return match
-	})
-}
-
-func parseReplyBucketExpression(expr string, watch func(string, string)) (string, bool) {
+func parseReplyBucketExpression(expr string) (string, bool) {
 	parts := strings.SplitN(expr, "??", 2)
 	ref := strings.TrimSpace(parts[0])
 	defaultValue := ""
@@ -267,9 +250,6 @@ func parseReplyBucketExpression(expr string, watch func(string, string)) (string
 	match := replyBucketRefPattern.FindStringSubmatch(ref)
 	if len(match) != 3 {
 		return "", false
-	}
-	if watch != nil {
-		watch(match[1], match[2])
 	}
 	value := MakeBucket(match[1]).GetString(match[2])
 	if value == "" {

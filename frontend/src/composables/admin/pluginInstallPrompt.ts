@@ -85,38 +85,20 @@ export function pluginDependencies(row: PluginInfo) {
 
 export function declaredPluginDependenciesFromContent(content: string) {
   const dependencies = new Set<string>();
-  const addRaw = (rawValue: string) => {
-    const raw = String(rawValue || "").trim();
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        parsed.forEach((item) => {
-          const value = String(item || "").trim();
-          if (value) dependencies.add(value);
-        });
-        return;
-      }
-      if (parsed && typeof parsed === "object") {
-        Object.keys(parsed).forEach((key) => {
-          const value = String(key || "").trim();
-          if (value) dependencies.add(value);
-        });
-        return;
-      }
-    } catch {
-      // 兼容 [depe: axios, ipp] 手写格式；规范格式仍然是 JSON array。
-    }
-    raw.split(/[,，\s]+/).forEach((item) => {
-      const value = item.trim().replace(/^['"]|['"]$/g, "");
-      if (value && value !== "[" && value !== "]") dependencies.add(value);
-    });
-  };
   const pattern =
     /^[ \t]*(?:\/\/|#+)[ \t]*\[[ \t]*depe[ \t]*:[ \t]*(.*)[ \t]*\][^\r\n]*$/gim;
-  const atPattern = /^[ \t]*(?:\*[ \t]*)?@depe(?:[ \t]+(.+?))?[ \t]*$/gim;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(content || ""))) addRaw(match[1]);
-  while ((match = atPattern.exec(content || ""))) addRaw(match[1]);
-  return [...dependencies].filter((item) => !item.startsWith("./"));
+  for (const [, raw] of content.matchAll(pattern)) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
+        for (const item of parsed) {
+          const name = item.trim();
+          if (name && !name.startsWith("./")) dependencies.add(name);
+        }
+      }
+    } catch {
+      continue;
+    }
+  }
+  return [...dependencies];
 }

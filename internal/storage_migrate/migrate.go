@@ -27,6 +27,9 @@ type Summary struct {
 	PluginConfigValues int    `json:"plugin_config_values"`
 	Users              int    `json:"users"`
 	Authorizations     int    `json:"authorizations"`
+	AdminPasswords     int    `json:"admin_passwords"`
+	PluginFiles        int    `json:"plugin_files"`
+	Tasks              int    `json:"tasks"`
 	Total              int    `json:"total"`
 	DryRun             bool   `json:"dry_run"`
 	UpdatedAt          int    `json:"updated_at"`
@@ -64,8 +67,22 @@ func OpenStorage() (storage.Bucket, string) {
 	return app, "boltdb"
 }
 
-func Run(root storage.Bucket, storageType string, dryRun bool) Summary {
+func Run(root storage.Bucket, storageType string, dryRun bool, pluginsDir string) (Summary, error) {
 	result := Summary{Storage: storageType, DryRun: dryRun, UpdatedAt: int(time.Now().Unix())}
+	if pluginsDir != "" {
+		files, tasks, err := UpgradePluginLayout(root, pluginsDir, true)
+		if err != nil {
+			return result, err
+		}
+		result.PluginFiles, result.Tasks = files, tasks
+	}
+	changed, err := migrateAdminPassword(root.Copy("sillyGirl"), dryRun)
+	if err != nil {
+		return result, err
+	}
+	if changed {
+		result.AdminPasswords = 1
+	}
 	result.PanelBuckets += migratePanelBucket(root, "smallcat", smallcatPanelsKey, dryRun)
 	result.PanelBuckets += migratePanelBucket(root, "qinglong", qinglongPanelsKey, dryRun)
 	result.PanelBuckets += migratePanelBucket(root, "daidai", daidaiPanelsKey, dryRun)
@@ -73,11 +90,15 @@ func Run(root storage.Bucket, storageType string, dryRun bool) Summary {
 	result.PluginConfigValues = migratePluginConfigs(root, dryRun)
 	result.Users = migrateUsers(root, dryRun)
 	result.Authorizations = migrateAuthorizations(root, dryRun)
-	result.Total = result.PanelBuckets + result.AdapterKeys + result.PluginConfigValues + result.Users + result.Authorizations
-	if result.Total > 0 && !dryRun {
-		setEncoded(root.Copy("sillyGirl"), "manual_storage_migration_v1_0_5", result)
+	if pluginsDir != "" && !dryRun {
+		files, tasks, err := UpgradePluginLayout(root, pluginsDir, false)
+		if err != nil {
+			return result, err
+		}
+		result.PluginFiles, result.Tasks = files, tasks
 	}
-	return result
+	result.Total = result.PanelBuckets + result.AdapterKeys + result.PluginConfigValues + result.Users + result.Authorizations + result.AdminPasswords + result.PluginFiles + result.Tasks
+	return result, nil
 }
 
 func migratePanelBucket(root storage.Bucket, kind, targetKey string, dryRun bool) int {
@@ -273,9 +294,14 @@ func migrateUsers(root storage.Bucket, dryRun bool) int {
 		if username == "" {
 			return nil
 		}
+		username = strings.TrimSpace(username)
+		usernameKey := strings.ToLower(username)
+		if bucket.GetString("user:"+usernameKey) != "" {
+			return nil
+		}
 		user := normalUser{
 			ID:           firstStringDefault(value, utils.GenUUID(), "id", "uid", "user_id", "userId"),
-			Username:     strings.TrimSpace(username),
+			Username:     username,
 			Nickname:     firstStringDefault(value, username, "nickname", "nick", "display_name", "displayName"),
 			PasswordHash: firstString(value, "password_hash", "passwordHash", "hash"),
 			CreatedAt:    int64(firstInt(value, int(time.Now().Unix()), "created_at", "createdAt", "create_time", "createTime")),
@@ -291,8 +317,10 @@ func migrateUsers(root storage.Bucket, dryRun bool) int {
 		})
 		changed++
 		if !dryRun {
-			bucket.Set2("user:"+strings.ToLower(user.Username), string(marshal(user)))
-			bucket.Set2("bindings:"+strings.ToLower(user.Username), string(marshal(bindings)))
+			bucket.Set2("user:"+usernameKey, string(marshal(user)))
+			if bucket.GetString("bindings:"+usernameKey) == "" {
+				bucket.Set2("bindings:"+usernameKey, string(marshal(bindings)))
+			}
 		}
 		return nil
 	})

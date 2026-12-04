@@ -114,12 +114,12 @@ func TestSetMarketPluginStatusRejectsDependencyModule(t *testing.T) {
 
 func TestValidateAndNormalizeLocalPluginContentAtStyle(t *testing.T) {
 	content := `/**
- * @title Demo
- * @name demo
- * @desc demo desc
- * @version v1.0.0
- * @rule ^demo$
- * @public true
+// [title: Demo]
+// [name: demo]
+// [desc: demo desc]
+// [version: v1.0.0]
+// [rule: ^demo$]
+// [public: true]
  */
 console.log("ok")
 `
@@ -127,7 +127,7 @@ console.log("ok")
 	if err != nil {
 		t.Fatalf("validateAndNormalizeLocalPluginContent error: %v", err)
 	}
-	if !strings.Contains(got, "* @public false") {
+	if !strings.Contains(got, "// [public: false]") {
 		t.Fatalf("public flag was not forced to false for @ metadata:\n%s", got)
 	}
 }
@@ -208,20 +208,18 @@ func TestSaveMarketPluginScriptPreservesPublicCategory(t *testing.T) {
 }
 
 func TestValidateAndNormalizeLocalPluginContentPythonAtStyle(t *testing.T) {
-	content := `"""
-@title PyDemo
-@name pyDemo
-@desc py desc
-@version v1.0.0
-@cron 12 8 * * *
-"""
+	content := `# [title: PyDemo]
+# [name: pyDemo]
+# [desc: py desc]
+# [version: v1.0.0]
+# [cron: 12 8 * * *]
 print("ok")
 `
 	got, err := validateAndNormalizeLocalPluginContent(content)
 	if err != nil {
 		t.Fatalf("validateAndNormalizeLocalPluginContent error: %v", err)
 	}
-	if !strings.Contains(got, "@public false") {
+	if !strings.Contains(got, "# [public: false]") {
 		t.Fatalf("public flag was not inserted for Python @ metadata:\n%s", got)
 	}
 }
@@ -302,7 +300,7 @@ print("ok")
 	if err != nil {
 		t.Fatalf("validateAndNormalizeLocalPluginContent error: %v", err)
 	}
-	if !strings.Contains(got, "#[public: false]") {
+	if !strings.Contains(got, "## [public: false]") {
 		t.Fatalf("public flag was not inserted for hash metadata:\n%s", got)
 	}
 }

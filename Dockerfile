@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM --platform=$TARGETPLATFORM python:3.12-slim-bookworm AS python-runtime
 
-FROM --platform=$TARGETPLATFORM node:24-bookworm-slim
+FROM --platform=$TARGETPLATFORM node:22-bookworm-slim
 WORKDIR /app
 
 COPY --from=python-runtime /usr/local /usr/local
@@ -62,7 +62,10 @@ COPY --from=builder /out/sillyGirl /app/sillyGirl
 COPY --from=builder /src/proto3/sillygirl.js /app/proto3/sillygirl.js
 COPY --from=builder /src/proto3/sillygirl.d.ts /app/proto3/sillygirl.d.ts
 COPY --from=builder /src/proto3/sillygirl.py /app/proto3/sillygirl.py
+COPY --from=builder /src/proto3/sillygirl_form.py /app/proto3/sillygirl_form.py
 COPY --from=builder /src/proto3/srpc.js /app/proto3/srpc.js
+COPY --from=builder /src/proto3/form-schema.js /app/proto3/form-schema.js
+COPY --from=builder /src/proto3/form-visibility.js /app/proto3/form-visibility.js
 COPY --from=builder /src/proto3/srpc_pb2.py /app/proto3/srpc_pb2.py
 COPY --from=builder /src/proto3/srpc_pb2_grpc.py /app/proto3/srpc_pb2_grpc.py
 

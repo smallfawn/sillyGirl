@@ -71,7 +71,7 @@ func TestCreatePythonPluginWritesFlatScriptAndRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"sillygirl.py", "srpc_pb2.py", "srpc_pb2_grpc.py"} {
+	for _, name := range []string{"sillygirl.py", "sillygirl_form.py", "srpc_pb2.py", "srpc_pb2_grpc.py"} {
 		if _, err := os.Stat(filepath.Join(runtimeDir, name)); err != nil {
 			t.Fatalf("missing python runtime file %s: %v", name, err)
 		}
